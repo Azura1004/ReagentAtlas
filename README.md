@@ -1,0 +1,74 @@
+# Reagent Atlas — SS14 chemistry
+
+A standalone, offline reference and recipe calculator for [Space Station 14](https://github.com/space-wizards/space-station-14). No framework, dependency installation, backend, or network connection is required to use the generated page.
+
+Reagent Atlas is an unofficial, independent community tool. It is not affiliated with, endorsed by, or maintained by Space Wizards Federation. All chemistry calculations and recipes are intended solely for in-game use.
+
+## Open
+
+Double-click `index.html`, or open it from your browser's File menu. Keep the HTML, CSS, JavaScript and data files together.
+
+## Refresh from the game repository
+
+After updating your [SS14 source checkout](https://github.com/space-wizards/space-station-14), open a terminal in the Reagent Atlas project directory. The example below assumes the two project directories are siblings; substitute your own repository path if needed:
+
+```powershell
+python generate.py "../space-station-14"
+node test.js
+```
+
+The exporter reads the repository without editing it. It creates data.js and copies the game's MIT license. It reads reagent prototypes (including inherited top-level fields), reaction prototypes, reagent localization, chemical dispenser inventory and inherited entity extraction, direct container and blood reference solutions, plant chemicals, condenser gas mappings. The source commit and date appear in the header. The parser is deliberately scoped to the formatting of the current SS14 prototypes; future YAML schema/format changes may require adjustments. It does not run the game's prototype engine. The acquisition index resolves inherited entity component mappings, grinds/juices, drainable/drawable containers, harvestable solutions, blood reference volumes, and grown-produce potency rules. It does not guarantee map availability, collectibility, or every runtime/scripted source. Prototype compositions and grown-produce yields are listed separately. Stacks are shown per unit.
+
+## Current scope
+
+- Search and filter the reagent library.
+- Inspect colors, descriptions, metabolic effects, conditions, plant effects, reactions, usage and explicit extraction sources.
+- Enter a target quantity to expand a reaction recursively into starting reagents and intermediate steps. Choose an alternative synthesis or acquisition route, including centrifuge/electrolysis breakdowns and gas condensation. Disable the dispenser to plan alternative methods.
+- Catalysts are listed separately and not scaled as consumed reagents. Whole-batch reactions round upward. Extra products are listed.
+- The planner favors ordinary routes and readily available inputs, but is a stoichiometric planner, not a full chemical reaction simulator. It does not simulate competing reactions, heat transfer or container limits, reuse co-products automatically, or model every dynamic source. Mixed sources must be isolated before use when appropriate. External inputs are flagged.
+- Quantities are game units; this is not real-world chemistry guidance.
+
+## License and attribution
+
+- Original Reagent Atlas application code is available under the [MIT License](LICENSE), copyright (c) 2026 Reagent Atlas contributors, to the extent copyright subsists in that original code.
+- Game-derived data, prototype snippets and localized text originate from [Space Station 14](https://github.com/space-wizards/space-station-14), copyright (c) 2017–2026 Space Wizards Federation and its contributors. The original upstream [MIT license](SS14-LICENSE.txt) is retained; upstream material remains subject to its applicable terms and any exceptions.
+- See [Third-party notices](THIRD-PARTY-NOTICES.md) for source links, the exported revision and the distinction between software and asset licensing.
+
+The interface and calculator are independent of Sillychem.
+
+
+## Readable reagent effects
+
+The exporter preserves the original effect snippets and derives structured fields, including condition bounds, damage group membership and whether a reagent can affect dead patients. The interface shows inclusive in-game dose conditions and highlights dose-dependent damage separately from other conditional effects; absence of a displayed damage threshold does not imply safety. EvenHealthChange is a shared total distributed across existing damage types, not a full heal applied to every type. Equal shares are illustrative, subject to existing damage and rounding. Numbers describe a normal full metabolism cycle; actual cadence and scaling can vary by entity. Unknown effect and condition types retain their prototype fields.
+
+## Item recipes and reagent requirements
+
+Usages includes direct chemical reactions, microwave recipes with reagent ingredients, food assembly reagent conditions, and explicit construction graph minimum-solution conditions. Microwave cards display timing, reagent units, separate solid and stack ingredients, and the result's initial stack count from the entity prototype. Stack quantities are expressed as full stacks plus remaining units, using inherited stack capacity and entity overrides from SS14. Partial stacks display the exact unit requirement. Reagent requirements are not necessarily consumed; these are labeled separately. These entries are regenerated from the game checkout and are kept out of chemical synthesis calculations. Custom hard-coded runtime interactions are not exhaustively indexed.
+
+## Where to find source items
+
+Sources show a single Draw / Pour entry for a prefilled container, with acquisition evidence. The data exporter indexes vending machine stock (regular/contraband/emagged), explicit container fills, nested random loot tables, cargo orders, role starting gear, lathe results, plant harvests and seed sources, creature butcher/refine results, edible trash, anomaly spawning and mapped prototype references. The synthesis planner shows the same acquisition information.
+
+Map references indicate a prototype appears in a map file, not an exact room or a guarantee that it spawns during a particular round. Randomized contents, locked stock, role equipment, and special-only entities are labeled. Routes without confirmed provenance are explicitly marked. Runtime-generated items, conditional events and unmodeled prototype types may still be missing; the graph is bounded to six hops and seventy routes per item.
+
+## Saved plans
+
+From the synthesis planner, select the reagent, target amount, route, and whether to use the chemical dispenser. Choose **Save to folder**, select or create a named folder, optionally name the entry, then save. Use **Saved plans** in the navigation bar to open, rename, or delete folders and open or remove individual plans. Once you open a saved plan, **Update saved plan** writes changes to that entry; **Save to folder** creates another entry.
+
+Saved plans are stored in the browser's local storage (not in the generated game data or the SS14 checkout). Export a JSON backup to retain or move plans across browsers or file locations; Import backup merges folders and avoids duplicate identical plans. If browser storage is unavailable, the app warns you and the plans remain in memory until you export them. A plan preserves its target, quantity, route and dispenser setting, not a frozen set of game numbers. It recalculates against the current source revision. Direct source routes are identified by source metadata rather than position in the list. If a selected route disappears, the app warns before displaying the automatic alternative.
+
+Plans in each folder can be reordered by dragging the dotted handle and dropping above or below another entry. The displayed order is saved with the folder and included in backup exports. Keyboard users can focus a handle and press Up or Down. When opening a plan from a folder, the **Back to [folder]** button and browser Back return to that folder and highlight the last opened plan until you click or start reordering; Previous and Next follow the saved order. A directly opened saved-plan URL can be restored after reload if the corresponding plan exists in local storage.
+
+## Medication labels
+
+Open **Labels** for a searchable medicine list, or use **Medication label** directly in any synthesis planner (including saved plans). Copy the generated text and paste it into the in-game hand labeler or ChemMaster. Both accept at most 50 characters in the current game source. Overlong custom text must be shortened before copying. Each preview is editable; manual edits automatically save a per-reagent custom label in browser local storage. The same text appears in the Labels list and all synthesis planners, including saved plans. Format changes and Reset defaults affect the generated labels only; use Restore generated label on a custom label to remove its individual override. Custom labels are static text and do not automatically recalculate after game data changes. Overlong drafts can be saved, but cannot be copied until shortened. The default reference dose is 5u, independent of the total batch volume. Customizable fields include name, damage/purpose, theoretical healing, damage-overdose threshold, conditions/warnings, sorting prefix, capitalization and separator.
+
+Labels derive numbers from the exported effect fields, not from the older spreadsheet. Group healing marked "tot" is a distributed group total; "ea" means each named damage type or group. OD? means no direct damage overdose threshold was detected, not that overdose is impossible. Other conditions, non-damage side effects, digestion-only effects, changing metabolism and self-reactions can affect results. Complex or variable healing is flagged rather than summed across potentially incompatible conditions. Notes identify Razorium-producing combinations from the reaction data. The label is a compact reference, not a replacement for the complete metabolism view.
+
+## Open in another browser tab
+
+Reagent names, library sections, planner links, acquisition routes, saved folders and saved plans are ordinary browser links. Right-click and choose Open link in new tab, middle-click, or Ctrl/Cmd-click. Deep links retain the intended section, or the planner's target amount, chosen production route and dispenser setting; saved-plan links refer to a locally stored plan. Existing plain reagent links still work. Browser local storage is shared for tabs using the same origin; independent simultaneous edits may conflict.
+
+## Whole-unit synthesis and container batches
+
+The lab exporter reads the dispenser and ChemMaster amount enums and inherited large-beaker/jug capacities. The practical planner increases each reaction's factor only to a whole-unit-compatible ratio, rather than rounding individual ingredients independently. Excess product is shown separately; a target that cannot be produced exactly is rounded up and its actual output is displayed. Nearby whole-ratio targets and practical batch counts are suggested. The per-step breakdown groups repeated mixes based on the selected mixing vessel, using the maximum of reactant volume and product volume plus retained catalysts. It prefers simple button amounts for large runs; catalysts can be reused between batches. For mixed acquisition sources, actual extracted fractions may still require separation and the ChemMaster All button. The game hotplate's component requirement is checked for the listed containers; jug-sized mixes may require a compatible heating setup or smaller heated batches. Complex equipment-specific limits, competing reactions, heat and intermediate reuse are not simulated.

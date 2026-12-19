@@ -1,0 +1,557 @@
+const assert=require('node:assert/strict');
+global.window={};require('./data.js');
+const d=window.CHEM_DATA,p=require('./planner.js')(d);
+assert(Object.keys(d.reagents).length>400);
+assert(d.reactions.length>300);
+for(const r of d.reactions){
+ for(const k of [...Object.keys(r.reactants),...Object.keys(r.products)])assert(d.reagents[k],r.id+': '+k);
+ for(const v of Object.values(r.products))assert(Number.isFinite(v));
+}
+assert.equal(d.reagents.Bicaridine.metabolism.Bloodstream.rate,.5);
+assert.deepEqual(p.plan('Bicaridine',90).stock,{Oxygen:15,Carbon:60,Sugar:15});
+assert.deepEqual(p.plan('Dylovene',90).stock,{Silicon:30,Nitrogen:30,Potassium:30});
+assert.deepEqual(p.plan('DexalinPlus',90).catalysts,{Plasma:1});
+assert.deepEqual(p.plan('Cream',90).stock,{Milk:180});
+for(const id of Object.keys(d.reagents)){
+ const a=p.plan(id,90);
+ assert(Object.values(a.stock).every(n=>Number.isFinite(n)&&n>0),id);
+}
+assert.throws(()=>p.plan('Bicaridine',0));
+console.log('Passed: integrity and all-reagent planning tests ('+Object.keys(d.reagents).length+' reagents).');
+assert.deepEqual(d.lab.dispenserAmounts,[1,5,10,15,20,30,40,60,120]);
+assert.deepEqual(d.lab.masterAmounts,d.lab.dispenserAmounts);
+assert.deepEqual(d.lab.containers,{LargeBeaker:120,Jug:240});
+assert.deepEqual(d.lab.hotplateContainers,['LargeBeaker']);
+const pyra=p.practicalPlan('Pyrazine',90);
+assert.equal(pyra.produced,90);
+const fers=pyra.steps.find(s=>s.reaction.id==='Fersilicite');
+assert.deepEqual(fers.inputs.map(x=>x.amount),[8,8]);
+assert.equal(pyra.surplus.Fersilicite,1);
+assert(p.recommendations(pyra,'Pyrazine').some(x=>x.amount===108&&x.label.includes('whole-ratio')));
+const rounded=p.practicalPlan('Pyrazine',91);
+assert.equal(rounded.produced,93);
+const dip=p.practicalPlan('Diphenhydramine',300),final=dip.steps.at(-1);
+const jugGroups=p.batchGroups(final,240);
+assert.deepEqual(jugGroups.map(g=>[g.count,g.inputs[0].amount,g.products[0].amount]),[[2,40,120],[1,20,60]]);
+assert(jugGroups.every(g=>g.inputs.reduce((n,x)=>n+x.amount,0)<=240));
+assert(p.batchGroups(final,120).every(g=>g.inputs.reduce((n,x)=>n+x.amount,0)<=120));
+assert.deepEqual(p.batchGroups(p.practicalPlan('Diphenhydramine',180).steps.at(-1),240).map(g=>[g.count,g.products[0].amount]),[[1,120],[1,60]]);
+assert(p.recommendations(dip,'Diphenhydramine').some(x=>x.amount===300));
+for(const id of Object.keys(d.reagents)){
+ const a=p.practicalPlan(id,90);
+ assert(Object.values(a.stock).every(Number.isInteger),id);
+ assert(a.steps.every(s=>s.inputs.every(x=>Number.isInteger(x.amount))),id);
+ for(const step of a.steps)for(const cap of Object.values(d.lab.containers)){
+  const groups=p.batchGroups(step,cap);if(groups)for(const g of groups){
+   assert(g.inputs.every(x=>Number.isInteger(x.amount)),id);
+   assert(g.inputs.reduce((n,x)=>n+x.amount,0)<=cap+1e-8,id);
+   assert(g.products.reduce((n,x)=>n+x.amount,0)+g.inputs.filter(x=>x.catalyst).reduce((n,x)=>n+x.amount,0)<=cap+1e-8,id);
+  }
+ }
+}
+console.log('Passed: source-derived lab sizes and button amounts, all-reagent whole input batches, Pyrazine rounding, capacity per mix, Diphenhydramine jug split.');
+
+
+
+const snake=d.sources.Toxin.find(s=>s.entity==='FoodMeatSnake'&&s.method==='Grind');
+assert(snake);assert.equal(snake.amount,2);
+assert.equal(snake.mixture.Fat,3);
+assert.equal(d.gases.Plasma.ratio,0.2137);
+assert.equal(Object.keys(d.gases).length,9);
+assert(d.sources.Bicaridine.some(s=>s.plant==='PoppyPlants'&&s.amount===3&&s.max===20));
+const carbon=p.plan('Carbon',20,'CarbonDioxideBreakdown',false);
+assert.equal(carbon.stock.CarbonDioxide,60);
+assert.equal(carbon.acquisitions[0].source.method,'Gas condenser');
+assert.equal(carbon.steps[0].reaction.equipment[0],'Electrolysis');
+const centrifuge=p.plan('Carbon',20,'NutrimentBreakdown',false);
+assert.equal(centrifuge.stock.Nutriment,50);
+assert.equal(centrifuge.steps[0].reaction.equipment[0],'Centrifuge');
+const plasma=p.plan('Plasma',20,'',false);
+assert.equal(plasma.acquisitions[0].source.method,'Gas condenser');
+let i=p.sourceOptions('Toxin').findIndex(s=>s.entity==='FoodMeatSnake');
+assert.equal(p.plan('Toxin',20,'source:'+i,false).acquisitions[0].source.entity,'FoodMeatSnake');
+for(const id of Object.keys(d.reagents)){
+ const a=p.plan(id,90,'',false);
+ assert(Object.values(a.stock).every(n=>Number.isFinite(n)&&n>0),id);
+}
+console.log('Passed: inherited sources, potency, condenser, centrifuge, direct source selection and dispenser-free planning.');
+// DOM-independent smoke test executes the actual event handlers and rendered HTML.
+const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const elems={},handlers={};
+const element=id=>elems[id]??={innerHTML:'',textContent:'',value:'',checked:true,classList:{toggle(){}},addEventListener(){}};
+const storage={};const localStorage={getItem:k=>storage[k]??null,setItem:(k,v)=>{storage[k]=v}};
+const ctx={console,window:{CHEM_DATA:d,addEventListener(){},localStorage},document:{getElementById:element,addEventListener:(k,v)=>handlers[k]=v},location:{hash:'#Toxin'},makePlanner:require('./planner.js')};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),ctx);
+function click(dataset={},id=''){handlers.click({target:{closest:()=>({dataset,id})}});}
+// Preserve game data while consistently capitalizing the catalog sidebar.
+const sidebar=element('reagentList').innerHTML;
+for(const r of Object.values(d.reagents)){
+ const display=r.name.replace(/^./u,c=>c.toUpperCase());
+ assert(sidebar.includes('data-select="'+r.id+'"') && sidebar.includes(display.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')+'</a>'),r.id);
+}
+assert.equal(d.reagents.Blood.name,'blood');
+assert(sidebar.includes('EZ nutrient</a>'));
+console.log('Passed: consistent sidebar capitalization without changing reagent data.');
+click({tab:'sources'});assert(element('content').innerHTML.includes('raw snake meat'));
+assert(element('content').innerHTML.includes('Full mixture'));click({sourceRoute:'source:'+i});
+assert(element('plan').innerHTML.includes('raw snake meat'));
+click({select:'Carbon'});click({},'openCatalog');click({tab:'sources'});assert(element('content').innerHTML.includes('Carbon Dioxide Breakdown'));
+click({sourceRoute:'CarbonDioxideBreakdown'});assert(element('plan').innerHTML.includes('Gas condenser'));assert(element('plan').innerHTML.includes('Electrolysis'));
+click({select:'Bicaridine'});click({},'openCatalog');click({tab:'recipes'});assert(element('content').innerHTML.includes('inaprovaline'));
+console.log('Passed: UI smoke tests for sources, recipes and source-to-planner navigation.');
+
+
+const bottles=d.sources.Toxin.filter(x=>x.entity==='ChemistryBottleToxin');
+assert.equal(bottles.length,1);
+assert.equal(bottles[0].method,'Draw / Pour');
+assert.equal(bottles[0].amount,30);
+assert.deepEqual([...bottles[0].methods].sort(),['Draw','Pour']);
+const toxinLoc=d.locations.ChemistryBottleToxin;
+assert(toxinLoc.some(x=>x.name==='ChemVend'&&x.kind==='Vending machine'&&x.detail.includes('Contraband stock')&&x.detail.includes('1 per machine')));
+assert(toxinLoc.some(x=>x.name==='SyndieJuice'));
+assert(toxinLoc.some(x=>x.kind==='Starting equipment'&&x.name==='Syndicate Reinforcement Medic'));
+assert(toxinLoc.some(x=>x.kind==='Container contents'&&x.name.includes("smuggler's satchel")&&x.random));
+assert(d.locations.ReagentSlimeToxin.some(x=>x.kind==='Anomaly spawn'&&x.detail.includes('Supercritical')));
+assert(d.locations.FoodMeatSnake.some(x=>x.kind==='Butcher / refine'&&x.name==='snake'));
+assert(d.locations.TrashCherryPit.some(x=>x.kind==='After eating / edible trash'&&x.name==='cherry'));
+assert(d.locations.TrashCherryPit.some(x=>x.kind==='Hydroponics'&&x.name==='cherry tree'));
+assert(d.locations.Plasma.some(x=>x.kind==='Atmospherics'&&x.name==='plasma canister'));
+click({select:'Toxin'});click({},'openCatalog');click({tab:'sources'});
+assert(element('content').innerHTML.includes('Where to find'));
+assert(element('content').innerHTML.includes('ChemVend'));
+assert(element('content').innerHTML.includes('Contraband stock'));
+assert(element('content').innerHTML.includes('anomaly (Liquid)'));
+assert(element('content').innerHTML.includes('smuggler'));
+const bottleIdx=p.sourceOptions('Toxin').findIndex(x=>x.entity==='ChemistryBottleToxin');
+click({sourceRoute:'source:'+bottleIdx});
+assert(element('plan').innerHTML.includes('ChemVend'));
+assert(element('plan').innerHTML.includes('Where to find'));
+console.log('Passed: provenance lookup, vending/contraband, nested loot, starting gear, anomalies, butchering, plant routes, condenser, deduplication and source-to-planner UI.');
+
+
+const hasRecipes=id=>Boolean(p.byProduct[id]?.length);
+const hasUses=id=>d.reactions.some(r=>Object.hasOwn(r.reactants,id))||d.itemRecipes.some(r=>Object.hasOwn(r.reagents,id));
+const both=Object.keys(d.reagents).find(id=>hasRecipes(id)&&hasUses(id));
+const usagesOnly=Object.keys(d.reagents).find(id=>!hasRecipes(id)&&hasUses(id));
+const recipesOnly=Object.keys(d.reagents).find(id=>hasRecipes(id)&&!hasUses(id));
+const neither=Object.keys(d.reagents).find(id=>!hasRecipes(id)&&!hasUses(id));
+assert(both&&usagesOnly&&recipesOnly&&neither);
+const currentTab=()=>vm.runInContext('tab',ctx);
+click({},'openCatalog');click({select:both});click({tab:'uses'});
+click({chem:usagesOnly});assert.equal(currentTab(),'uses');
+click({chem:recipesOnly});assert.equal(currentTab(),'recipes');
+assert(!element('content').innerHTML.includes('data-tab="uses"'));
+click({select:both});click({tab:'recipes'});
+click({chem:recipesOnly});assert.equal(currentTab(),'recipes');
+click({chem:usagesOnly});assert.equal(currentTab(),'uses');
+assert(!element('content').innerHTML.includes('data-tab="recipes"'));
+click({select:both});click({tab:'recipes'});click({chem:neither});
+assert.equal(currentTab(),'overview');
+assert(!element('content').innerHTML.includes('data-tab="recipes"'));
+assert(!element('content').innerHTML.includes('data-tab="uses"'));
+click({select:both});click({tab:'recipes'});click({select:both});assert.equal(currentTab(),'recipes');
+console.log('Passed: recipe and usage navigation, fallbacks, sidebar selection, and hidden empty tabs.');
+
+
+
+const sutures=d.itemRecipes.find(x=>x.id==='RecipeMedicatedSuture');
+assert.deepEqual(sutures.reagents,{TranexamicAcid:20,Cryptobiolin:20});
+assert.equal(sutures.time,10);
+assert.equal(sutures.output.amount,10);
+assert.equal(sutures.output.stackSize,10);
+assert.equal(sutures.inputs.find(x=>x.id==='Brutepack').stackSize,10);
+assert.equal(sutures.inputs.find(x=>x.id==='Cloth').stackSize,30);
+assert.deepEqual(sutures.inputs.map(x=>[x.id,x.amount,x.unit]),[['FoodPoppy',1,'items'],['Brutepack',10,'stack units'],['Cloth',1,'stack units']]);
+const mesh=d.itemRecipes.find(x=>x.id==='RecipeRegenerativeMesh');
+assert.deepEqual(mesh.reagents,{Sigynate:20,Dermaline:20});
+assert.equal(mesh.output.amount,10);
+assert.equal(mesh.inputs.find(x=>x.id==='Ointment').amount,10);
+assert(d.itemRecipes.filter(x=>x.kind==='Microwave').length>=84);
+assert(d.itemRecipes.some(x=>x.kind==='Food assembly'&&x.reagents.Mayo.min===3&&x.reagents.Mayo.max===7));
+assert(d.itemRecipes.some(x=>x.construction&&x.reagents.WeldingFuel.min===40));
+for(const r of d.itemRecipes) for(const id of Object.keys(r.reagents)) assert(d.reagents[id],r.id+': '+id);
+assert(!d.reactions.some(x=>x.id===sutures.id));
+click({select:'TranexamicAcid'});click({tab:'uses'});
+let html=element('content').innerHTML;
+for(const s of ['medicated suture','Microwave','10 s','poppy','bruise pack','cloth','1 full stack (10 units)','1 unit','20 u','data-chem="Cryptobiolin"'])assert(html.includes(s),s);
+click({chem:'Cryptobiolin'});assert.equal(currentTab(),'uses');
+assert(element('content').innerHTML.includes('medicated suture'));
+click({select:'Dermaline'});click({tab:'uses'});
+assert(element('content').innerHTML.includes('regenerative mesh'));
+click({select:'Mayo'});click({tab:'uses'});
+assert(element('content').innerHTML.includes('Food assembly'));
+click({select:'WeldingFuel'});click({tab:'uses'});
+assert(element('content').innerHTML.includes('Construction requirement'));
+assert(!element('content').innerHTML.includes('undefined u'));
+assert.equal(vm.runInContext('itemQuantity({amount:25,unit:"stack units",stackSize:10})',ctx),'2 full stacks + 5 units (25 total)');
+assert.equal(vm.runInContext('itemQuantity({amount:60,unit:"stack units",stackSize:30})',ctx),'2 full stacks (60 units)');
+assert.equal(vm.runInContext('itemQuantity({amount:5,unit:"stack units",stackSize:30})',ctx),'5 units');
+assert.equal(vm.runInContext('itemQuantity({amount:1,unit:"stack units",stackSize:null})',ctx),'1 unit');
+console.log('Passed: microwave medical and food item recipes, food assembly, construction conditions, full and partial stack formatting and item-only usage navigation.');
+
+assert.deepEqual(d.damageGroups.Burn,['Heat','Shock','Cold','Caustic']);
+assert.deepEqual(d.damageGroups.Brute,['Blunt','Slash','Piercing']);
+assert.equal(d.reagents.Aloxadone.worksOnTheDead,true);
+assert.equal(d.reagents.Aloxadone.metabolism.Bloodstream.effects[1].fields.damage.Burn,-6);
+click({select:'Aloxadone'});click({tab:'overview'});
+html=element('content').innerHTML;
+for(const s of ['Works on dead patients','80 kJ','Heals 6 total Burn damage per 0.5 u metabolized','Heat <strong>≈ 1.5','Shock <strong>≈ 1.5','Cold <strong>≈ 1.5','Caustic <strong>≈ 1.5','273.15 K (0 °C)','redistributed','Prototype fields','max: 273.15'])assert(html.includes(s),s);
+click({select:'Bicaridine'});click({tab:'overview'});
+html=element('content').innerHTML;
+for(const s of ['Overdose damage threshold: 15 u','at least 15 u','at least 30 u','Heals 1.5 total Brute damage per 0.5 u metabolized','Blunt <strong>≈ 0.5','Slash <strong>≈ 0.5','Piercing <strong>≈ 0.5','2% chance'])assert(html.includes(s),s);
+click({select:'Sigynate'});click({tab:'overview'});
+html=element('content').innerHTML;
+assert(html.includes('Overdose damage threshold: 16 u'));
+assert(html.includes('Arithrazine')||html.includes('arithrazine'));
+assert(html.includes('at least 1 u'));
+assert(html.includes('Heals 1.25 Caustic damage per 0.25 u metabolized'));
+click({select:'Dylovene'});click({tab:'overview'});
+html=element('content').innerHTML;
+assert(html.includes('Overdose damage threshold: 20 u'));
+assert(html.includes('Dose-triggered effects from 15 u'));
+assert(html.includes('at least 20 u'));
+assert(html.includes('2% chance'));
+vm.runInContext('for(const r of Object.values(R)) {tab="overview";catalog(r);}',ctx);
+console.log('Passed: group healing distribution, direct damage, temperature, overdose and interaction thresholds, original snippets and all-reagent effect rendering.');
+
+// Exercise the saved-plan workflow using the real click/change handlers.
+const state=expr=>vm.runInContext(expr,ctx);
+element('savedTab').onclick();
+assert(element('content').innerHTML.includes('Saved plans'));
+element('newSavedFolder').value='Round-start medical';
+click({},'createSavedFolder');
+const round=state('activeFolder');
+assert(element('content').innerHTML.includes('Round-start medical'));
+element('newSavedFolder').value='Med nukie';
+click({},'createSavedFolder');
+const nukie=state('activeFolder');
+assert.notEqual(round,nukie);
+click({select:'Bicaridine'});click({},'openPlanner');
+element('desiredAmount').value='120';element('route').value='Bicaridine';element('dispenserToggle').checked=true;
+handlers.change({target:{id:'desiredAmount'}});
+click({},'toggleSavePlan');
+element('saveFolder').value=round;element('savePlanLabel').value='Round start brute';
+element('desiredAmount').value='120';element('route').value='Bicaridine';element('dispenserToggle').checked=true;
+click({},'commitSavedPlan');
+assert.equal(state('folderById("'+round+'").plans[0].amount'),120);
+assert.equal(state('folderById("'+round+'").plans[0].route.id'),'Bicaridine');
+assert(element('content').innerHTML.includes('Saved to Round-start medical'));
+click({},'viewSavedPlans');
+const firstPlan=state('folderById("'+round+'").plans[0].id');
+click({openPlan:firstPlan,planFolder:round});
+assert.equal(state('mode'),'synthesis');
+assert.equal(state('selected'),'Bicaridine');
+assert.equal(state('amount'),120);
+assert.equal(state('recipe'),'Bicaridine');
+assert(element('content').innerHTML.includes('Update saved plan'));
+element('desiredAmount').value='150';element('route').value='Bicaridine';element('dispenserToggle').checked=false;
+click({},'updateSavedPlan');
+assert.equal(state('folderById("'+round+'").plans[0].amount'),150);
+assert.equal(state('folderById("'+round+'").plans[0].dispenser'),false);
+click({select:'Toxin'});click({tab:'sources'});
+const sourceIdx=p.sourceOptions('Toxin').findIndex(x=>x.entity==='ChemistryBottleToxin');
+assert(sourceIdx>=0);
+click({sourceRoute:'source:'+sourceIdx});click({},'toggleSavePlan');
+element('desiredAmount').value='30';element('route').value='source:'+sourceIdx;element('dispenserToggle').checked=false;element('saveFolder').value=nukie;element('savePlanLabel').value='Example source route';
+click({},'commitSavedPlan');
+const sourcePlan=state('folderById("'+nukie+'").plans[0].id');
+assert.equal(state('folderById("'+nukie+'").plans[0].route.kind'),'source');
+click({},'viewSavedPlans');click({openPlan:sourcePlan,planFolder:nukie});
+assert.equal(state('recipe'),'source:'+sourceIdx);
+assert.equal(state('amount'),30);
+assert.equal(state('useDispenser'),false);
+click({},'viewSavedPlans');
+element('renameSavedFolder').value='Second folder';click({},'commitRenameFolder');
+assert(element('content').innerHTML.includes('Second folder'));
+assert.equal(JSON.parse(storage['reagent-atlas.saved-plans.v1']).folders.length,2);
+// Reload into a fresh JS context with the same browser storage.
+const reloadCtx={console,window:{CHEM_DATA:d,addEventListener(){},localStorage},document:{getElementById:element,addEventListener(){}},location:{hash:''},makePlanner:require('./planner.js')};
+vm.createContext(reloadCtx);vm.runInContext(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),reloadCtx);
+assert.equal(vm.runInContext('savedFolders.find(f=>f.name==="Round-start medical").plans[0].amount',reloadCtx),150);
+assert.equal(vm.runInContext('savedFolders.find(f=>f.name==="Second folder").plans[0].route.kind',reloadCtx),'source');
+assert.equal(vm.runInContext('restoreRoute(savedFolders.find(f=>f.name==="Second folder").plans[0])',reloadCtx),'source:'+sourceIdx);
+assert.throws(()=>state('validSaved({version:1,folders:[{id:"x",name:"x",plans:[{id:"a",amount:-1}]}]})'));
+click({removePlan:sourcePlan,planFolder:nukie});
+assert.equal(state('folderById("'+nukie+'").plans.length'),0);
+click({},'requestDeleteFolder');assert(element('content').innerHTML.includes('Delete Second folder'));
+click({},'confirmDeleteFolder');assert.equal(state('savedFolders.length'),1);
+console.log('Passed: saved-plan folders, reaction and stable source routes, quantities and dispenser settings, updates, renaming, persistence, validation and deletion.');
+// New saved plans with a blank optional name should use the capitalized title.
+click({select:'Pyrazine'});click({},'openPlanner');click({},'toggleSavePlan');
+assert(element('content').innerHTML.includes('placeholder="Pyrazine"'));
+element('saveFolder').value=round;element('savePlanLabel').value='';
+element('desiredAmount').value='90';element('route').value='';element('dispenserToggle').checked=true;
+click({},'commitSavedPlan');
+const autoPlan=state('folderById("'+round+'").plans.at(-1).id');
+assert.equal(state('folderById("'+round+'").plans.at(-1).label'),'');
+click({},'viewSavedPlans');
+assert.equal(state('lastOpened'),null);
+assert(!element('content').innerHTML.includes('last-opened'));
+assert(element('content').innerHTML.includes('<strong>Pyrazine</strong>'));
+assert(element('content').innerHTML.includes('<strong>Round start brute</strong>'));
+click({openPlan:autoPlan,planFolder:round});click({},'viewSavedPlans');
+assert.equal(state('lastOpened.id'),autoPlan);
+assert(element('content').innerHTML.includes('last-opened'));
+click({removePlan:autoPlan,planFolder:round});
+console.log('Passed: saving a new plan does not highlight it; opening an existing plan still does.');
+assert.equal(state('folderById("'+round+'").plans.length'),1);
+console.log('Passed: new default saved plan titles and unchanged custom titles.');
+
+(async()=>{
+ const current=JSON.parse(storage['reagent-atlas.saved-plans.v1']);
+ const file={size:JSON.stringify(current).length,text:async()=>JSON.stringify(current)};
+ ctx.testImport=file;
+ await state('importSaved(testImport)');
+ assert.equal(state('savedFolders.length'),1);
+ assert.equal(state('savedFolders[0].plans.length'),1);
+ assert(element('content').innerHTML.includes('Backup imported'));
+ const incoming={version:1,folders:[{id:'other-folder',name:'Imported plan folder',plans:[{id:'other-plan',label:'Old reaction',reagent:'Bicaridine',amount:10,dispenser:true,route:{kind:'reaction',id:'UnavailableReaction',label:'Old route'}}]}]};
+ ctx.testImport={size:JSON.stringify(incoming).length,text:async()=>JSON.stringify(incoming)};
+ await state('importSaved(testImport)');
+ const imported=state('savedFolders.find(f=>f.name==="Imported plan folder").id');
+ const stale=state('folderById("'+imported+'").plans[0].id');
+ click({openPlan:stale,planFolder:imported});
+ assert.equal(state('recipe'),'');
+ assert(element('content').innerHTML.includes('unavailable in this revision'));
+ console.log('Passed: backup import, duplicate avoidance and explicit missing-route fallback.');
+
+ // Independent history/DOM fixture for mouse dragging and browser Back/Forward.
+ const fixture={version:1,folders:[{id:'medical',name:'Round start medical',plans:[
+  {id:'pyra',reagent:'Pyrazine',label:'',amount:60,dispenser:true,route:{kind:'auto',label:'Automatic'}},
+  {id:'dylo',reagent:'Dylovene',label:'',amount:90,dispenser:true,route:{kind:'auto',label:'Automatic'}},
+  {id:'bica',reagent:'Bicaridine',label:'',amount:120,dispenser:true,route:{kind:'auto',label:'Automatic'}}
+ ]},{id:'other',name:'Other',plans:[]}]};
+ const dataStore={'reagent-atlas.saved-plans.v1':JSON.stringify(fixture)};
+ const browserStorage={getItem:k=>dataStore[k]??null,setItem:(k,v)=>{dataStore[k]=v}};
+ const events={},webEvents={},dom={};
+ const el=id=>dom[id]??={innerHTML:'',textContent:'',value:'',checked:true,classList:{toggle(){},add(){},remove(){}},addEventListener(){},scrollIntoView(){},focus(){}};
+ const loc={hash:'#Pyrazine'},entries=[{hash:loc.hash,state:null}];
+ let pos=0;
+ const history={get state(){return entries[pos].state},
+  pushState(state,_,hash){entries.splice(pos+1);entries.push({hash,state});pos++;loc.hash=hash},
+  replaceState(state,_,hash){entries[pos]={hash,state};loc.hash=hash},
+  back(){if(pos>0){loc.hash=entries[--pos].hash;webEvents.popstate();webEvents.hashchange()}},
+  forward(){if(pos+1<entries.length){loc.hash=entries[++pos].hash;webEvents.popstate();webEvents.hashchange()}}};
+ const navCtx={console,window:{CHEM_DATA:d,localStorage:browserStorage,history,addEventListener:(k,v)=>webEvents[k]=v,scrollTo(){}},document:{getElementById:el,addEventListener:(k,v)=>events[k]=v},location:loc,makePlanner:require('./planner.js')};
+ vm.createContext(navCtx);vm.runInContext(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),navCtx);
+ const nstate=e=>vm.runInContext(e,navCtx),nclick=(dataset={},id='')=>events.click({target:{closest:()=>({dataset,id})}});
+ el('savedTab').onclick();
+ assert.equal(loc.hash,'#saved/medical');
+ assert(el('content').innerHTML.includes('<strong>Pyrazine</strong>'));
+ assert(el('content').innerHTML.includes('<strong>Dylovene</strong>'));
+ assert.equal(nstate('folderById("medical").plans[0].label'),'');
+ console.log('Passed: older automatically named saved plans display capitalized titles without modifying storage.');
+ assert(el('content').innerHTML.includes('draggable="true"'));
+ const handle={dataset:{dragPlan:'bica',planFolder:'medical'}};
+ const row={dataset:{savedRow:'pyra',rowFolder:'medical'},getBoundingClientRect:()=>({top:0,height:100}),classList:{add(){},remove(){}}};
+ const transfer={setData(){}};
+ events.dragstart({target:{closest:()=>handle},dataTransfer:transfer});
+ events.dragover({target:{closest:()=>row},clientY:15,preventDefault(){},dataTransfer:transfer});
+ events.drop({target:{closest:()=>row},clientY:15,preventDefault(){}});
+ assert.equal(nstate('folderById("medical").plans.map(p=>p.id).join(",")'),'bica,pyra,dylo');
+ assert.equal(JSON.parse(dataStore['reagent-atlas.saved-plans.v1']).folders[0].plans.map(p=>p.id).join(','),'bica,pyra,dylo');
+ // Keyboard move down, then drag to the last place.
+ events.keydown({target:{closest:()=>handle},key:'ArrowDown',preventDefault(){}});
+ assert.equal(nstate('folderById("medical").plans.map(p=>p.id).join(",")'),'pyra,bica,dylo');
+ const row2={...row,dataset:{savedRow:'dylo',rowFolder:'medical'}};
+ events.dragstart({target:{closest:()=>handle},dataTransfer:transfer});
+ events.drop({target:{closest:()=>row2},clientY:90,preventDefault(){}});
+ assert.equal(nstate('folderById("medical").plans.map(p=>p.id).join(",")'),'pyra,dylo,bica');
+ nclick({openPlan:'dylo',planFolder:'medical'});
+ assert.equal(loc.hash,'#saved/medical/dylo');
+ assert.equal(nstate('selected'),'Dylovene');
+ assert(el('content').innerHTML.includes('Back to Round start medical'));
+ assert(el('content').innerHTML.includes('Plan 2 of 3'));
+ history.back();
+ assert.equal(nstate('mode'),'saved');assert.equal(nstate('activeFolder'),'medical');
+ assert.equal(loc.hash,'#saved/medical');
+ assert(el('content').innerHTML.includes('last-opened'));
+ history.forward();
+ assert.equal(nstate('selected'),'Dylovene');assert.equal(nstate('mode'),'synthesis');
+ nclick({adjacentPlan:'bica',planFolder:'medical'});
+ assert.equal(loc.hash,'#saved/medical/bica');assert.equal(nstate('selected'),'Bicaridine');
+ nclick({},'backSavedFolder');
+ assert.equal(nstate('mode'),'saved');assert.equal(loc.hash,'#saved/medical');
+ nclick({folder:'other'});assert.equal(loc.hash,'#saved/other');
+ history.back();assert.equal(nstate('activeFolder'),'medical');
+ nclick({openPlan:'dylo',planFolder:'medical'});history.back();
+ assert.equal(nstate('mode'),'saved');assert.equal(nstate('activeFolder'),'medical');
+ console.log('Passed: mouse drag/drop, keyboard ordering, persisted order, saved-folder Back/Forward, direct return and adjacent planner navigation.');
+ // Returning highlights the last opened row, but reordering dismisses that cue immediately.
+ const removed=[],added=[];
+ el('saved-row-dylo').classList.remove=(...classes)=>removed.push(...classes);
+ el('saved-row-bica').classList.add=(...classes)=>added.push(...classes);
+ assert.equal(nstate('lastOpened.id'),'dylo');
+ events.dragstart({target:{closest:()=>handle},dataTransfer:transfer});
+ assert.equal(nstate('lastOpened'),null);
+ assert(removed.includes('last-opened'));
+ assert(added.includes('dragging'));
+ events.dragend();
+ // A cancelled drag leaves the list neutral, and opening/returning restores the cue.
+ assert(!nstate('savedView().includes("last-opened")'));
+ nclick({openPlan:'dylo',planFolder:'medical'});history.back();
+ assert.equal(nstate('lastOpened.id'),'dylo');
+ events.dragstart({target:{closest:()=>handle},dataTransfer:transfer});
+ events.drop({target:{closest:()=>row},clientY:15,preventDefault(){}});
+ assert(!el('content').innerHTML.includes('last-opened'));
+ assert.equal(nstate('folderById("medical").plans.map(p=>p.id).join(",")'),'bica,pyra,dylo');
+ nclick({openPlan:'dylo',planFolder:'medical'});history.back();
+ events.keydown({target:{closest:()=>handle},key:'ArrowDown',preventDefault(){}});
+ assert.equal(nstate('lastOpened'),null);
+ assert(!el('content').innerHTML.includes('last-opened'));
+ console.log('Passed: stale return highlight clears during drag, cancelled drag, drop and keyboard reorder; re-opening restores it.');
+ // Click an empty/noninteractive part of the saved plans page.
+ nclick({openPlan:'dylo',planFolder:'medical'});history.back();
+ assert.equal(nstate('lastOpened.id'),'dylo');
+ removed.length=0;events.click({target:{closest:()=>null}});
+ assert.equal(nstate('lastOpened'),null);assert(removed.includes('last-opened'));
+ assert(!nstate('savedView().includes("last-opened")'));
+ // Click elsewhere before a navigation control's own handler runs.
+ nclick({openPlan:'dylo',planFolder:'medical'});history.back();
+ removed.length=0;events.pointerdown({target:{}});
+ assert.equal(nstate('lastOpened'),null);assert(removed.includes('last-opened'));
+ nclick({folder:'other'});nclick({folder:'medical'});
+ assert(!el('content').innerHTML.includes('last-opened'));
+ nclick({openPlan:'dylo',planFolder:'medical'});history.back();
+ assert.equal(nstate('lastOpened.id'),'dylo');
+ console.log('Passed: clicking blank space or navigating elsewhere dismisses the saved-plan return highlight.');
+
+ // Labels derive their numbers from structured current game effects.
+ assert.equal(nstate('labelStats(R.Dylovene,5).heals[0].value'),10);
+ assert.equal(nstate('labelStats(R.Dylovene,5).od'),20);
+ assert.equal(nstate('labelStats(R.Puncturase,5).heals[0].value'),50);
+ assert.equal(nstate('labelStats(R.Puncturase,5).od'),12);
+ assert(nstate('labelBuild(R.Puncturase).value.includes("NO MIX")'));
+ assert(nstate('labelBuild(R.Aloxadone).value.includes("60Brn tot")'));
+ assert(nstate('labelBuild(R.Aloxadone).value.includes("<=0C")'));
+ assert(nstate('labelBuild(R.Aloxadone).value.includes("DEAD OK")'));
+ assert(nstate('labelBuild(R.Dermaline).value.includes("15Heat/Shock/Cold ea")'));
+ assert(nstate('labelBuild(R.Kelotane).value.includes("Thirst30")'));
+ assert(nstate('labelBuild(R.PotassiumIodide).value.includes("ORAL")'));
+ assert(nstate('labelBuild(R.PotassiumIodide).value.includes("OD20")'));
+ assert(nstate('all.filter(r=>r.group==="Medicine").every(r=>labelBuild(r).value.length<=50)'));
+ nclick({openPlan:'dylo',planFolder:'medical'});
+ assert(el('content').innerHTML.includes('Medication label'));
+ assert(el('content').innerHTML.includes('Copy label'));
+ el('labelsTab').onclick();
+ assert.equal(nstate('mode'),'labels');
+ assert(el('content').innerHTML.includes('Medication labels'));
+ assert(el('content').innerHTML.includes('labelSearch'));
+ events.input({target:{id:'labelSearch',value:'Puncturase'}});
+ assert(el('labelRows').innerHTML.includes('label-Puncturase'));
+ assert(!el('labelRows').innerHTML.includes('label-Dylovene'));
+ events.change({target:{dataset:{labelOption:'dose'},value:'10'}});
+ assert(el('labelRows').innerHTML.includes('10u=100Pierce'));
+ assert.equal(JSON.parse(dataStore['reagent-atlas.labels.v1']).dose,10);
+ nclick({},'resetLabels');
+ assert.equal(nstate('labelPrefs.dose'),5);
+ // Clipboard and character-limit checks.
+ const copied=[];
+ navCtx.navigator={clipboard:{writeText:async t=>copied.push(t)}};
+ el('label-Puncturase').value='Punc | Pierce | OD12';
+ await nstate('copyMedicationLabel("Puncturase")');
+ assert.equal(copied[0],'Punc | Pierce | OD12');
+ assert.equal(el('label-Puncturase-status').textContent,'Copied!');
+ el('label-Puncturase').value='X'.repeat(51);
+ await nstate('copyMedicationLabel("Puncturase")');
+ assert.equal(copied.length,1);
+ console.log('Passed: current-source labels, group totals, conditional healing, default 50-character limit, search, reference dose, preferences, and clipboard guard.');
+ // Hand-edited labels override the generator everywhere, while format resets
+ // and saved plans remain independent of the override storage.
+ events.input({target:{dataset:{labelText:'Dylovene'},value:'Dylo | Poison | OD20 | 5u=10'}});
+ assert.equal(nstate('effectiveLabel(R.Dylovene).value'),'Dylo | Poison | OD20 | 5u=10');
+ assert.equal(JSON.parse(dataStore['reagent-atlas.custom-labels.v1']).Dylovene,'Dylo | Poison | OD20 | 5u=10');
+ events.input({target:{id:'labelSearch',value:'Dylovene'}});
+ assert(el('labelRows').innerHTML.includes('Dylo | Poison | OD20 | 5u=10'));
+ assert(el('labelRows').innerHTML.includes('Custom label - saved locally'));
+ nclick({openPlan:'dylo',planFolder:'medical'});
+ assert(el('content').innerHTML.includes('value="Dylo | Poison | OD20 | 5u=10"'));
+ events.change({target:{dataset:{labelOption:'dose'},value:'10'}});
+ assert.equal(nstate('effectiveLabel(R.Dylovene).value'),'Dylo | Poison | OD20 | 5u=10');
+ assert(nstate('effectiveLabel(R.Puncturase).value.includes("10u=100Pierce")'));
+ nclick({},'resetLabels');
+ assert(el('content').innerHTML.includes('value="Dylo | Poison | OD20 | 5u=10"'));
+ // Reload using the same local storage, including the custom label.
+ const reloadCtx={console,window:{CHEM_DATA:d,localStorage:browserStorage,addEventListener(){},scrollTo(){}},document:{getElementById:el,addEventListener(){}},location:{hash:'#Dylovene'},makePlanner:require('./planner.js')};
+ vm.createContext(reloadCtx);
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),reloadCtx);
+ assert.equal(vm.runInContext('effectiveLabel(R.Dylovene).value',reloadCtx),'Dylo | Poison | OD20 | 5u=10');
+ // Long drafts survive, but cannot be copied. Restore removes only this override.
+ el('label-Dylovene').value='a'.repeat(51);
+ events.input({target:{dataset:{labelText:'Dylovene'},value:el('label-Dylovene').value}});
+ assert.equal(nstate('effectiveLabel(R.Dylovene).value.length'),51);
+ await nstate('copyMedicationLabel("Dylovene")');
+ assert.equal(copied.length,1);
+ nclick({resetCustomLabel:'Dylovene'});
+ assert.equal(nstate('effectiveLabel(R.Dylovene).value'),nstate('labelBuild(R.Dylovene).value'));
+ assert(!Object.hasOwn(JSON.parse(dataStore['reagent-atlas.custom-labels.v1']),'Dylovene'));
+ console.log('Passed: per-reagent override, planner synchronization, independent format settings, persisted reload, long drafts, and individual reset.');
+ // Browser links contain real hash destinations and support native modified clicks.
+ const loadLink=hash=>{
+  const dom2={},ev2={};
+  const get=id=>dom2[id]??={innerHTML:'',textContent:'',value:'',checked:true,classList:{toggle(){},add(){},remove(){}},addEventListener(){},focus(){},scrollIntoView(){}};
+  const c={console,window:{CHEM_DATA:d,localStorage:browserStorage,addEventListener:(k,v)=>ev2[k]=v,scrollTo(){}},document:{getElementById:get,addEventListener:(k,v)=>ev2[k]=v},location:{hash},makePlanner:require('./planner.js')};
+  vm.createContext(c);vm.runInContext(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),c);
+  return {get,c,ev2,state:x=>vm.runInContext(x,c)};
+ };
+ const newUsage=loadLink('#reagent/Bicaridine/uses');
+ assert.equal(newUsage.state('selected'),'Bicaridine');assert.equal(newUsage.state('tab'),'uses');
+ assert(newUsage.get('content').innerHTML.includes('<a data-atlas-nav href="#reagent/'));
+ assert(newUsage.get('content').innerHTML.includes('data-tab="uses"'));
+ assert(newUsage.get('content').innerHTML.includes('href="#planner/Bicaridine/90//1"'));
+ const newRecipe=loadLink('#reagent/Dylovene/recipes');
+ assert.equal(newRecipe.state('tab'),'recipes');
+ const newPlanner=loadLink('#planner/Dylovene/120/Dylovene/0');
+ assert.equal(newPlanner.state('mode'),'synthesis');assert.equal(newPlanner.state('selected'),'Dylovene');
+ assert.equal(newPlanner.state('amount'),120);assert.equal(newPlanner.state('recipe'),'Dylovene');assert(!newPlanner.state('useDispenser'));
+ assert(newPlanner.get('content').innerHTML.includes('value="120"'));
+ const newSource=loadLink('#planner/Plasma/90/source%3A0/0');
+ assert.equal(newSource.state('recipe'),'source:0');
+ assert(newSource.get('plan').innerHTML.includes('Gas condenser'));
+ const newSaved=loadLink('#saved/medical/dylo');
+ assert.equal(newSaved.state('mode'),'synthesis');assert.equal(newSaved.state('openedPlan.id'),'dylo');
+ const newFolder=loadLink('#saved/medical');
+ assert(newFolder.get('content').innerHTML.includes('href="#saved/medical/dylo"'));
+ assert(newFolder.get('content').innerHTML.includes('href="#saved/medical"'));
+ const originalState=nstate('selected'),originalMode=nstate('mode'),originalHash=loc.hash;
+ const anchor={tagName:'A',dataset:{chem:'Toxin'}};
+ for(const mods of [{ctrlKey:true},{metaKey:true},{shiftKey:true},{button:1}]){
+  events.click({target:{closest:()=>anchor},...mods,preventDefault(){throw Error('Native tab-opening click prevented')}});
+  assert.equal(nstate('selected'),originalState);assert.equal(nstate('mode'),originalMode);assert.equal(loc.hash,originalHash);
+ }
+ let prevented=false;
+ events.click({target:{closest:()=>anchor},button:0,preventDefault(){prevented=true}});
+ assert(prevented);assert.equal(nstate('selected'),'Toxin');
+ console.log('Passed: native links, recipe and usage deep links, planner amount/route/dispenser, saved-plan deep links and modifier-click preservation.');
+ const pyraView=loadLink('#planner/Pyrazine/90//1');
+ assert(pyraView.get('plan').innerHTML.includes('8 u'));
+ assert(pyraView.get('plan').innerHTML.includes('Extra products'));
+ assert(pyraView.get('batchRecommendations').innerHTML.includes('108 u'));
+ const dipView=loadLink('#planner/Diphenhydramine/300//1');
+ assert(dipView.get('plan').innerHTML.includes('3 batches'));
+ assert(dipView.get('plan').innerHTML.includes('120 u per batch'));
+ assert(dipView.get('plan').innerHTML.includes('60 u per batch'));
+ assert(dipView.get('plan').innerHTML.includes('does not fit the chemistry hotplate'));
+ dipView.ev2.change({target:{id:'batchVessel',value:'LargeBeaker'}});
+ assert(dipView.get('plan').innerHTML.includes('Large beaker'));
+ dipView.ev2.click({target:{closest:()=>({dataset:{targetAmount:'180'}})}});
+ assert.equal(dipView.state('amount'),180);
+ assert(dipView.get('plan').innerHTML.includes('Planned output: 180 u'));
+ console.log('Passed: practical planner UI, recommended target controls and container switching.');
+
+
+
+
+})().catch(e=>{console.error(e);process.exitCode=1});
+
+// Verify the actual catalog header renders synthesis only for producible reagents.
+const heroCtx={D:d,P:p,mode:'catalog',amount:90,recipe:'',useDispenser:true,tab:'overview',esc:String,color:()=>'#000000',plannerHref:()=>'#planner',catalogHref:()=>'#reagent',R:d.reagents};
+vm.createContext(heroCtx);
+const heroApp=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
+vm.runInContext(heroApp.slice(heroApp.indexOf('function hero(r){'),heroApp.indexOf('function locationsFor(s){')),heroCtx);
+for(const r of Object.values(d.reagents))assert.equal(vm.runInContext('hero(R['+JSON.stringify(r.id)+'])',heroCtx).includes('id="openPlanner"'),p.routes(r.id).length>0,r.id);
+assert(vm.runInContext('hero(R.Diphenhydramine)',heroCtx).includes('id="openPlanner"'));
+assert(!vm.runInContext('hero(R.Silicon)',heroCtx).includes('id="openPlanner"'));
+assert(!vm.runInContext('hero(R.Toxin)',heroCtx).includes('id="openPlanner"'));
+console.log('Passed: synthesis button visibility for every reagent.');
