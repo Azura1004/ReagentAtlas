@@ -1,0 +1,107 @@
+name: Refresh SS14 chemistry data
+
+on:
+  schedule:
+    - cron: '17 10 * * 1' # Monday, 10:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: refresh-ss14-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out Reagent Atlas
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Fetch upstream SS14 sources (no game build or execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream="$RUNNER_TEMP/ss14-source"
+          git clone --depth 1 --single-branch --branch master --filter=blob:none --sparse https://github.com/space-wizards/space-station-14.git "$upstream"
+          git -C "$upstream" sparse-checkout set Resources/Prototypes Resources/Maps Resources/Locale/en-US/reagents Content.Shared/Chemistry Content.Server/Atmos/Piping/Unary/Components
+          git -C "$upstream" rev-parse HEAD
+
+      - name: Regenerate data
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 --version
+          node --version
+          python3 generate.py "$RUNNER_TEMP/ss14-source"
+
+      - name: Validate chemistry data and planner
+        shell: bash
+        run: |
+          set -euo pipefail
+          node test.js
+
+      - name: Create review pull request if data changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          upstream="$RUNNER_TEMP/ss14-source"
+          source_sha=$(git -C "$upstream" rev-parse HEAD)
+          source_date=$(git -C "$upstream" show -s --format=%cs HEAD)
+          branch="automation/ss14-data-${source_sha:0:12}"
+
+          if git diff --quiet -- data.js SS14-LICENSE.txt; then
+            echo 'No changes to chemistry data or upstream license.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Use the repository-scoped, short-lived token, not a personal token.
+          # Never push to main or approve/merge a PR from this workflow.
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [[ -n "$existing" ]]; then
+            printf 'Review already pending: %s\n' "$existing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Reuse an identical branch if an earlier run pushed it but failed to open a PR.
+          # Do not overwrite a branch someone may have edited.
+          set +e
+          git ls-remote --exit-code --heads origin "refs/heads/$branch" > /dev/null
+          remote_status=$?
+          set -e
+          case "$remote_status" in
+            0)
+              git fetch --depth 1 origin "refs/heads/$branch"
+              if ! git diff --quiet FETCH_HEAD -- data.js SS14-LICENSE.txt; then
+                echo "Existing update branch has different files; review it manually: $branch" >&2
+                exit 1
+              fi
+              ;;
+            2)
+              git switch -c "$branch"
+              git add -- data.js SS14-LICENSE.txt
+              git commit -m "Refresh SS14 chemistry data (${source_sha:0:10})"
+              git push origin "HEAD:refs/heads/$branch"
+              ;;
+            *)
+              echo 'Could not verify the remote branch; no update pushed.' >&2
+              exit "$remote_status"
+              ;;
+          esac
+
+          body=$(printf 'Generated chemistry data from upstream SS14 master.\n\n- Source: https://github.com/space-wizards/space-station-14/tree/%s\n- Source date: %s\n- Checks: `node test.js` passed.\n\nReview the data and original license changes before merging. Close any older superseded refresh PRs. This workflow never merges or deploys automatically.' "$source_sha" "$source_date")
+          url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "Refresh SS14 chemistry data (${source_sha:0:10})" --body "$body")
+          printf 'Data refresh ready for review: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
