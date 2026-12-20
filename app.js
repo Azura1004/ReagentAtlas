@@ -236,6 +236,7 @@ document.addEventListener('drop',e=>{
 });
 document.addEventListener('dragend',finishDrag);
 document.addEventListener('keydown',e=>{
+ if(mode==='pills'&&pillEditor&&e.key==='Enter'&&['pillReagentSearch','pillIngredientSelect'].includes(e.target.id)){e.preventDefault();handlePillClick({id:'pillAddIngredient',dataset:{}});return}
  if(mode!=='saved'||!['ArrowUp','ArrowDown'].includes(e.key))return;
  const folderHandle=e.target.closest?.('[data-drag-folder]');
  if(folderHandle?.dataset.dragFolder){
@@ -879,10 +880,23 @@ function pillResults(){
  }).join('');
  return header+'<ul>'+list+'</ul>'+note+warning+footer;
 }
+function pillReagentMatches(){
+ const q=(pillEditor.search||'').trim().toLowerCase();
+ return all.filter(r=>!Object.hasOwn(pillEditor.ingredients,r.id)&&(!q||(r.name+' '+r.id).toLowerCase().includes(q)));
+}
+function pillReagentOptions(matches){
+ return matches.map((r,i)=>'<option value="'+esc(r.id)+'"'+(i===0?' selected':'')+'>'+esc(displayName(r.id))+'</option>').join('');
+}
+function renderPillReagentMatches(){
+ const matches=pillReagentMatches(),select=$('pillIngredientSelect');
+ select.innerHTML=pillReagentOptions(matches);select.value=matches[0]?.id||'';select.disabled=!matches.length;
+ $('pillIngredientResults').textContent=matches.length?matches.length+' matching reagents':'No matching reagents.';
+ $('pillAddIngredient').disabled=!matches.length;
+}
 function pillEditorView(){
- const e=pillEditor,total=pillTotal(e.ingredients),issue=pillIssue(e.ingredients);
+ const e=pillEditor,total=pillTotal(e.ingredients),issue=pillIssue(e.ingredients),matches=pillReagentMatches();
  const rows=alphabeticalEntries(e.ingredients).map(([id,n])=>'<div class="pill-ingredient"><span>'+dot(id)+esc(displayName(id))+'</span><label class="pill-qty"><input type="number" min="0.01" max="20" step="0.01" data-pill-amount="'+esc(id)+'" aria-label="'+esc(name(id))+' units per pill" value="'+esc(n)+'"> u</label><button class="small-btn" data-remove-pill-ingredient="'+esc(id)+'">Remove</button></div>').join('');
- return '<div class="card pill-editor"><h2>'+(e.key?'Edit pill recipe':'Create pill recipe')+'</h2><label class="control"><span>Recipe name</span><input id="pillEditorName" maxlength="100" value="'+esc(e.name)+'" placeholder="e.g. Trauma support"></label><div class="pill-ingredients">'+(rows||'<p class="muted">No ingredients yet.</p>')+'</div><div class="pill-add"><select id="pillIngredientSelect" aria-label="Reagent to add">'+all.filter(r=>!Object.hasOwn(e.ingredients,r.id)).map(r=>'<option value="'+esc(r.id)+'">'+esc(displayName(r.id))+'</option>').join('')+'</select><button id="pillAddIngredient" class="small-btn">Add reagent</button></div><label class="pill-separate"><input id="pillEditorSeparate" type="checkbox" '+(e.separate?'checked':'')+'> Prepare ingredients separately in the buffer</label><p id="pillEditorTotal" class="'+(total>PILL_MAX?'red':'muted')+'">'+(Number.isFinite(total)?fmt(total):'--')+' / '+PILL_MAX+'u per pill</p><p id="pillEditorIssue" class="conditions" role="status">'+esc(issue)+'</p><p id="pillEditorSuggestion" class="muted">'+(issue?'':('Suggested label: '+esc(suggestPillLabel(e.ingredients))))+'</p><div class="pill-actions"><button id="pillSaveRecipe" class="primary" '+(issue||!e.name.trim()?'disabled':'')+'>Save recipe</button><button id="pillCancelEditor" class="small-btn">Cancel</button></div></div>';
+ return '<div class="card pill-editor"><h2>'+(e.key?'Edit pill recipe':'Create pill recipe')+'</h2><label class="control"><span>Recipe name</span><input id="pillEditorName" maxlength="100" value="'+esc(e.name)+'" placeholder="e.g. Trauma support"></label><div class="pill-ingredients">'+(rows||'<p class="muted">No ingredients yet.</p>')+'</div><div class="pill-picker"><label class="control"><span>Find a reagent</span><input type="search" id="pillReagentSearch" placeholder="Search names, IDs." value="'+esc(e.search||'')+'" autocomplete="off"></label><div id="pillIngredientResults" class="muted" role="status">'+(matches.length?matches.length+' matching reagents':'No matching reagents.')+'</div><div class="pill-add"><select id="pillIngredientSelect" size="5" aria-label="Matching reagents" '+(!matches.length?'disabled':'')+'>'+pillReagentOptions(matches)+'</select><button id="pillAddIngredient" class="small-btn" '+(!matches.length?'disabled':'')+'>Add reagent</button></div></div><label class="pill-separate"><input id="pillEditorSeparate" type="checkbox" '+(e.separate?'checked':'')+'> Prepare ingredients separately in the buffer</label><p id="pillEditorTotal" class="'+(total>PILL_MAX?'red':'muted')+'">'+(Number.isFinite(total)?fmt(total):'--')+' / '+PILL_MAX+'u per pill</p><p id="pillEditorIssue" class="conditions" role="status">'+esc(issue)+'</p><p id="pillEditorSuggestion" class="muted">'+(issue?'':('Suggested label: '+esc(suggestPillLabel(e.ingredients))))+'</p><div class="pill-actions"><button id="pillSaveRecipe" class="primary" '+(issue||!e.name.trim()?'disabled':'')+'>Save recipe</button><button id="pillCancelEditor" class="small-btn">Cancel</button></div></div>';
 }
 function renderPillEditorStatus(){
  const total=pillTotal(pillEditor.ingredients),issue=pillIssue(pillEditor.ingredients);
@@ -904,7 +918,7 @@ function handlePillClick(b){
  if(b.id==='pillNewRecipe'){pillEditor={key:null,name:'',ingredients:{},separate:false};pillDeletePending=false;render();return true}
  if(b.id==='pillEditRecipe'){const [name,ingredients,separate,meta]=pillRecipes[pillRecipeIndex];pillEditor={key:meta.key,name,ingredients:{...ingredients},separate};pillDeletePending=false;render();return true}
  if(b.id==='pillCancelEditor'){pillEditor=null;render();return true}
- if(b.id==='pillAddIngredient'&&pillEditor){const id=$('pillIngredientSelect').value;if(Object.hasOwn(R,id)&&!Object.hasOwn(pillEditor.ingredients,id))pillEditor.ingredients[id]=1;render();return true}
+ if(b.id==='pillAddIngredient'&&pillEditor){const id=$('pillIngredientSelect').value;if(Object.hasOwn(R,id)&&!Object.hasOwn(pillEditor.ingredients,id)){pillEditor.ingredients[id]=1;pillEditor.search='';render();$('pillReagentSearch')?.focus?.()}return true}
  if(b.dataset.removePillIngredient&&pillEditor){delete pillEditor.ingredients[b.dataset.removePillIngredient];render();return true}
  if(b.id==='pillSaveRecipe'&&pillEditor){
   const e=pillEditor;const issue=pillIssue(e.ingredients);if(issue||!e.name.trim()){renderPillEditorStatus();return true}
@@ -930,6 +944,7 @@ function showPills() {
 }
 
 function handlePillInput(event) {
+ if(pillEditor&&event.target.id==='pillReagentSearch'){pillEditor.search=event.target.value;renderPillReagentMatches();return true}
  if(pillEditor&&event.target.id==='pillEditorName'){pillEditor.name=event.target.value;renderPillEditorStatus();return true}
  if(pillEditor&&event.target.dataset?.pillAmount){const id=event.target.dataset.pillAmount;if(Object.hasOwn(pillEditor.ingredients,id))pillEditor.ingredients[id]=event.target.valueAsNumber;renderPillEditorStatus();return true}
  if(event.target.id==='pillLabel'){

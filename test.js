@@ -631,7 +631,22 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  pillClick('pillNewRecipe');
  assert(pills.get('content').innerHTML.includes('Create pill recipe'));
  pills.ev2.input({target:{id:'pillEditorName',value:'Trauma support'}});
- for(const [id,n] of [['Puncturase',7],['Saline',8],['TranexamicAcid',4],['DexalinPlus',4]]){
+ assert(pills.get('content').innerHTML.includes('id="pillReagentSearch"'));
+ const searchPills=value=>pills.ev2.input({target:{id:'pillReagentSearch',value}});
+ searchPills('  dexalin plus  ');
+ assert.equal(pills.get('pillIngredientSelect').value,'DexalinPlus');
+ assert(pills.get('pillIngredientSelect').innerHTML.includes('Dexalin plus'));
+ assert(!pills.get('pillIngredientSelect').innerHTML.includes('Saline'));
+ searchPills('tranexamicacid');assert.equal(pills.get('pillIngredientSelect').value,'TranexamicAcid');
+ searchPills('no matching reagent xyz');assert.equal(pills.get('pillIngredientResults').textContent,'No matching reagents.');assert(pills.get('pillAddIngredient').disabled);
+ searchPills('puncturase');assert(!pills.get('pillAddIngredient').disabled);
+ pills.ev2.keydown({target:{id:'pillReagentSearch'},key:'Enter',preventDefault(){}});
+ assert.equal(pills.state('pillEditor.ingredients.Puncturase'),1);assert.equal(pills.state('pillEditor.search'),'');
+ setPillAmount('Puncturase',7);searchPills('puncturase');assert.equal(pills.get('pillIngredientResults').textContent,'No matching reagents.');
+ assert.equal(pills.state('pillEditor.ingredients.Puncturase'),7);assert.equal(pills.state('pillEditor.name'),'Trauma support');
+ searchPills('');assert(!pills.get('pillIngredientSelect').innerHTML.includes('value="Puncturase"'));
+ console.log('Passed: live reagent name and ID search, no-match handling, keyboard add, and preserving recipe edits.');
+ for(const [id,n] of [['Saline',8],['TranexamicAcid',4],['DexalinPlus',4]]){
   pills.get('pillIngredientSelect').value=id;pillClick('pillAddIngredient');setPillAmount(id,n);
  }
  assert(pills.get('pillEditorIssue').textContent.includes('Remove 3u'));
