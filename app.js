@@ -461,8 +461,42 @@ function doseSummary(r,m){
 }
 
 function conditions(r){let a=[];if(r.minTemp!=null)a.push('≥ '+r.minTemp+' K');if(r.maxTemp!=null)a.push('≤ '+r.maxTemp+' K');if(r.equipment?.length)a.push(r.equipment.join(', '));if(r.quantized)a.push('Whole batches');if(r.effects?.length)a.push('Additional effects');if(r.sourceReaction)a.push('Source reaction');return a.length?'<div class="conditions">'+esc(a.join(' · '))+'</div>':''}
+function mixingWarnings(r,step=null){
+ const groups=step?P.batchGroups(step,P.machine.containers[batchVessel])||[step]:null;
+ const risks=P.mixingRisks(r,groups);
+ if(!risks.length)return '';
+ const onPath=risks.filter(x=>x.onPath),last=P.suggestedLast(r,risks)[0];
+ const names=ids=>ids.map(id=>esc(name(id))).join(' + ');
+ const quantity=id=>{
+  if(!groups)return '';
+  const amounts=[...new Set(groups.flatMap(g=>g.inputs.filter(x=>x.id===id).map(x=>x.amount)))].sort((a,b)=>a-b);
+  return amounts.length?' ('+amounts.map(n=>fmt(n)+' u').join(' or ')+' per batch)':'';
+ };
+ let instruction='';
+ if(last&&onPath.length){
+  const other=Object.keys(r.reactants).filter(id=>id!==last);
+  instruction='<div class="mixing-instruction"><strong>Add '+esc(name(last))+esc(quantity(last))+' LAST, all at once.</strong> '+(other.length?'Prepare '+names(other)+' first in a clean container, then transfer the entire '+esc(name(last))+' portion at once. ':'')+'Do not add it in separate dispenser clicks or top up finished product. '+(r.minTemp>293.15?'Finish combining the ingredients before heating. ':'')+'Use exact recipe ratios and start each batch in a clean container.</div>';
+ }else if(onPath.length){
+  const before=onPath.some(x=>x.kind==='input'&&x.atTarget&&x.earlier||x.kind==='input'&&x.beforeTarget||x.unavoidable);
+  instruction='<div class="mixing-instruction"><strong>'+(before?'Mixing all at once may not prevent these reactions.':'Combine the full recipe ratios before the intended reaction starts.')+'</strong> '+(before?'Check the temperature, required equipment and reaction priority; a different preparation method may be needed.':'Avoid adding more reactant to the finished product. Keep each batch separate until the intended reaction is complete.')+'</div>';
+ }
+ const range=x=>{const a=[];if(x.minTemp!=null)a.push('at or above '+fmt(x.minTemp)+' K');if(x.maxTemp!=null)a.push('at or below '+fmt(x.maxTemp)+' K');return a.length?' ('+a.join(', ')+')':''};
+ const cards=risks.map(x=>{
+  const other=x.reaction,output=Object.keys(other.products),input=Object.keys(other.reactants);
+  const result=output.length?output.map(id=>link(id)).join(' + '):esc(title(other.id))+' (reaction effect)';
+  let why;
+  if(!x.onPath)why='Temperature-dependent alternative: can occur '+(other.minTemp!=null?'at or above '+fmt(other.minTemp)+' K':other.maxTemp!=null?'at or below '+fmt(other.maxTemp)+' K':'under different conditions')+'. Stay within the intended reaction conditions.';
+  else if(x.kind==='product')why=x.unavoidable?'The needed reagents may remain together even after an exact batch.':'Newly formed '+names(x.postProducts)+' can react with leftover or newly added '+names(x.sharedInputs)+'.';
+  else if(x.atTarget&&x.earlier)why='This reaction has priority over the intended reaction when both are eligible.';
+  else if(x.beforeTarget)why='This reaction can start before the mixture reaches the intended reaction temperature.';
+  else why='These ingredients can react before the full recipe is assembled.';
+  const formula=input.map(id=>esc(name(id))).join(' + ')+' &rarr; '+result;
+  return '<div class="mixing-risk"><div class="mixing-formula">'+formula+esc(x.onPath?range(other):'')+'</div><div class="muted">'+why+'</div></div>';
+ }).join('');
+ return '<aside class="mixing-warning"><div class="mixing-warning-title">Mixing caution'+(onPath.length?'':' — temperature')+'</div>'+instruction+cards+'<div class="muted mixing-footnote">Potential reactions from the game prototypes; assumes pure inputs and the listed mixing equipment.</div></aside>';
+}
 function reactionCard(r){
- return '<article class="card"><div class="head"><h3>'+esc(title(r.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">Reactants</div>'+Object.entries(r.reactants).map(([k,v])=>row(k,v.amount,v.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Products</div>'+(Object.entries(r.products).map(([k,v])=>row(k,v)).join('')||'<p class="muted">No reagent output</p>')+'</div></div>'+conditions(r)+(r.effects.length?'<details><summary>Reaction effects</summary>'+r.effects.map(effect).join('')+'</details>':'')+'</article>';
+ return '<article class="card"><div class="head"><h3>'+esc(title(r.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">Reactants</div>'+Object.entries(r.reactants).map(([k,v])=>row(k,v.amount,v.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Products</div>'+(Object.entries(r.products).map(([k,v])=>row(k,v)).join('')||'<p class="muted">No reagent output</p>')+'</div></div>'+conditions(r)+mixingWarnings(r)+(r.effects.length?'<details><summary>Reaction effects</summary>'+r.effects.map(effect).join('')+'</details>':'')+'</article>';
 }
 function itemQuantity(x){
  const units=n=>fmt(n)+(n===1?' unit':' units');
@@ -739,7 +773,7 @@ function drawPlan(){
  const plan=P.practicalPlan(selected,amount,recipe,useDispenser);
  $('batchRecommendations').innerHTML=recommendedTargets(plan);
  const stock=Object.entries(plan.stock).sort((a,b)=>name(a[0]).localeCompare(name(b[0])));
- const steps=plan.steps.map((s,i)=>'<article class="card step"><div class="step-label"><span class="step-number">'+(i+1)+'</span><h3 style="margin:0">'+esc(title(s.reaction.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">'+(s.reaction.equipment.length?esc(s.reaction.equipment.join(', ')):'Mix')+'</div>'+s.inputs.map(x=>row(x.id,x.amount,x.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Produces</div>'+s.products.map(x=>row(x.id,x.amount)).join('')+'</div></div>'+conditions(s.reaction)+batchDetails(s)+'</article>').join('');
+ const steps=plan.steps.map((s,i)=>'<article class="card step"><div class="step-label"><span class="step-number">'+(i+1)+'</span><h3 style="margin:0">'+esc(title(s.reaction.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">'+(s.reaction.equipment.length?esc(s.reaction.equipment.join(', ')):'Mix')+'</div>'+s.inputs.map(x=>row(x.id,x.amount,x.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Produces</div>'+s.products.map(x=>row(x.id,x.amount)).join('')+'</div></div>'+conditions(s.reaction)+mixingWarnings(s.reaction,s)+batchDetails(s)+'</article>').join('');
  $('plan').innerHTML='<div class="plan-output"><strong>Planned output: '+fmt(plan.produced)+' u '+esc(name(selected))+'</strong>'+(plan.produced>amount+1e-8?'<span class="conditions"> (rounded up from '+fmt(amount)+' u for whole-unit inputs)</span> <button class="small-btn" data-target-amount="'+plan.produced+'">Use '+fmt(plan.produced)+' u as target</button>':'')+'<div class="muted">Whole-unit reagent inputs. Extra products are shown separately.</div></div><div class="planner-grid"><div><h2>Required starting reagents</h2><div class="card">'+stock.map(([k,v])=>row(k,v)).join('')+'</div><h2 style="margin-top:22px">How to obtain</h2><div class="card">'+plan.acquisitions.map(acquisitionCard).join('')+'</div>'+(Object.keys(plan.catalysts).length?'<h2 style="margin-top:22px">Reusable catalysts</h2><div class="card">'+Object.entries(plan.catalysts).map(([k,v])=>row(k,v)).join('')+'</div>':'')+(Object.keys(plan.surplus).length?'<h2 style="margin-top:22px">Extra products</h2><div class="card">'+Object.entries(plan.surplus).map(([k,v])=>row(k,v)).join('')+'</div>':'')+'</div><div><h2>Preparation steps</h2>'+(steps||'<div class="empty">No synthesis required or available. Obtain the reagent directly.</div>')+'</div></div>'+(plan.warnings.length?'<div class="card conditions" style="margin-top:20px">'+plan.warnings.map(esc).join('<br>')+'</div>':'')+'<p class="muted">Whole-unit input batches use the listed container capacity and recipe ratios, including catalysts. Check equipment compatibility, heating, competing reactions and mixed-source separation in-game; surplus is not automatically reused across steps.</p>';
  }catch(e){$('plan').innerHTML='<div class="empty">'+esc(e.message)+'</div>';if($('batchRecommendations'))$('batchRecommendations').innerHTML=''}
 }

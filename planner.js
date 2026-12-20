@@ -5,6 +5,62 @@ function makePlanner(data){
  const base=new Set([...data.dispenser,'Water']);
  const routes=id=>(byProduct[id]||[]).filter(r=>Object.entries(r.reactants).every(([k,v])=>k!==id&&v.amount>0));
  const sourceOptions=id=>(data.sources[id]||[]).filter(s=>s.amount>0&&!s.method.startsWith('Grown produce'));
+ // Source-derived warnings for competing reactions within one isolated recipe.
+ // The game reacts after each transfer and checks reactions in priority order:
+ // priority descending, fewer products first, then ordinal prototype ID.
+ const compareReaction=(a,b)=>(b.priority||0)-(a.priority||0)||Object.keys(a.products).length-Object.keys(b.products).length||(a.id<b.id?-1:a.id>b.id?1:0);
+ const activeAt=(r,t)=>t>=(r.minTemp??0)&&t<=(r.maxTemp??Infinity);
+ const room=293.15;
+ const riskCache=new Map();
+ function mixingRisks(r,groups=null){
+  if(!riskCache.has(r.id)){
+   const inputs=Object.keys(r.reactants),products=Object.keys(r.products),available=new Set([...inputs,...products]);
+   const retained=new Set([...products,...inputs.filter(k=>r.reactants[k].catalyst)]);
+   const intendedTemp=Math.min(r.maxTemp??Infinity,Math.max(room,r.minTemp??0));
+   const list=[];
+   for(const other of data.reactions){
+    if(other.id===r.id||!other.equipment.every(e=>r.equipment.includes(e)))continue;
+    const keys=Object.keys(other.reactants);
+    if(!keys.length||!keys.every(k=>available.has(k)))continue;
+    if(!keys.some(k=>!other.reactants[k].catalyst))continue;
+    const before=keys.every(k=>inputs.includes(k));
+    const postProducts=keys.filter(k=>products.includes(k));
+    const sharedInputs=keys.filter(k=>inputs.includes(k));
+    if(!before&&!postProducts.length)continue;
+    const unavoidable=!before&&keys.every(k=>retained.has(k));
+    const atRoom=activeAt(other,room),atTarget=activeAt(other,intendedTemp);
+    const onPath=(other.minTemp??0)<=Math.max(room,intendedTemp)&&(other.maxTemp??Infinity)>=Math.min(room,intendedTemp);
+    const earlier=compareReaction(other,r)<0;
+    const beforeTarget=onPath&&(r.minTemp>room&&(other.minTemp??0)<r.minTemp||(r.maxTemp??Infinity)<room&&(other.maxTemp??Infinity)>r.maxTemp);
+    list.push({reaction:other,kind:before?'input':'product',sharedInputs,postProducts,unavoidable,atRoom,atTarget,onPath,earlier,beforeTarget,intendedTemp});
+   }
+   list.sort((a,b)=>(a.kind==='product'?0:1)-(b.kind==='product'?0:1)||Number(b.onPath)-Number(a.onPath)||compareReaction(a.reaction,b.reaction));
+   riskCache.set(r.id,list);
+  }
+  // Quantized alternatives require their full coefficients. Check each actual
+  // batch separately; a reaction-card warning remains a general possibility.
+  if(!groups)return riskCache.get(r.id);
+  return riskCache.get(r.id).filter(risk=>!risk.reaction.quantized||groups.some(g=>{
+   const volumes={};for(const x of g.inputs)volumes[x.id]=(volumes[x.id]||0)+x.amount;
+   // Product/leftover overlap is conservative: not all input and output can
+   // actually coexist at these maxima, but the risk is worth flagging.
+   if(risk.kind==='product')for(const x of g.products)volumes[x.id]=(volumes[x.id]||0)+x.amount;
+   return Object.entries(risk.reaction.reactants).every(([id,v])=>(volumes[id]||0)+1e-8>=v.amount);
+  }));
+ }
+ function suggestedLast(r,risks){
+  const inputs=Object.keys(r.reactants);
+  const pre=risks.filter(x=>x.kind==='input'&&x.onPath);
+  // No guaranteed last-ingredient trick if a competing reaction runs before
+  // the target in the same mixture, or can consume a product with catalysts.
+  if(pre.some(x=>x.atTarget&&x.earlier||x.beforeTarget))return [];
+  if(risks.some(x=>x.kind==='product'&&x.unavoidable&&x.onPath))return [];
+  const candidates=inputs.filter(id=>pre.every(x=>x.sharedInputs.includes(id)));
+  const post=risks.filter(x=>x.kind==='product'&&x.onPath);
+  // Favor the ingredient that consumes the newly formed product.
+  const preferred=candidates.filter(id=>post.some(x=>x.sharedInputs.includes(id)&&!r.reactants[id].catalyst));
+  return preferred.length?preferred:pre.length?candidates:[];
+ }
  const machine=data.lab||{dispenserAmounts:[1,5,10,15,20,30,40,60,120],masterAmounts:[1,5,10,15,20,30,40,60,120],containers:{LargeBeaker:120,Jug:240}};
  const epsilon=1e-8,clean=n=>Math.round(n*1e8)/1e8,whole=n=>Math.ceil(n-epsilon);
  const gcd=(a,b)=>b?gcd(b,a%b):Math.abs(a);
@@ -126,7 +182,7 @@ function makePlanner(data){
   }
   return [...out].sort((a,b)=>a[0]-b[0]).map(([amount,label])=>({amount,label}));
  }
- return {byProduct,routes,plan,practicalPlan,batchGroups,batchLimits,recommendations,machine,base,sourceOptions};
+ return {byProduct,routes,plan,practicalPlan,batchGroups,batchLimits,recommendations,mixingRisks,suggestedLast,machine,base,sourceOptions};
 }
 if(typeof module!=='undefined')module.exports=makePlanner;else root.makePlanner=makePlanner;
 })(typeof window!=='undefined'?window:globalThis);

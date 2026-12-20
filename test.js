@@ -50,6 +50,28 @@ for(const id of Object.keys(d.reagents)){
  }
 }
 console.log('Passed: source-derived lab sizes and button amounts, all-reagent whole input batches, Pyrazine rounding, capacity per mix, Diphenhydramine jug split.');
+// Actual reaction overlaps, including partial synthesis and retained product.
+const rx=id=>d.reactions.find(x=>x.id===id);
+const inaproRisks=p.mixingRisks(rx('Inaprovaline'));
+assert(inaproRisks.some(x=>x.kind==='product'&&x.reaction.id==='Bicaridine'&&x.sharedInputs.includes('Carbon')));
+assert.deepEqual(p.suggestedLast(rx('Inaprovaline'),inaproRisks),['Carbon']);
+for(const [id,rival] of [['Puncturase','BicarPuncturase'],['Bruizine','BicarBruizine'],['Lacerinol','BicarLacerinol']]){
+ const risks=p.mixingRisks(rx(id));
+ assert(risks.some(x=>x.reaction.id===rival&&x.reaction.products.Razorium>0));
+ assert.deepEqual(p.suggestedLast(rx(id),risks),['Bicaridine']);
+}
+assert(p.mixingRisks(rx('Posca')).some(x=>x.kind==='input'&&x.reaction.id==='Saline'));
+assert(p.suggestedLast(rx('Posca'),p.mixingRisks(rx('Posca'))).includes('TableSalt'));
+const dipRisks=p.mixingRisks(rx('Diphenhydramine'));
+assert(dipRisks.some(x=>x.reaction.id==='Ash'&&!x.onPath));
+assert(!dipRisks.some(x=>x.reaction.equipment.length));
+assert.deepEqual(p.mixingRisks(rx('Dylovene')),[]);
+const cotton=rx('CreateDoughCotton');
+assert(p.mixingRisks(cotton).some(x=>x.reaction.id==='CreateDough'));
+assert(!p.mixingRisks(cotton,[{inputs:Object.entries(cotton.reactants).map(([id,v])=>({id,amount:v.amount})),products:[]}]).some(x=>x.reaction.id==='CreateDough'));
+for(const r of d.reactions)p.mixingRisks(r);
+console.log('Passed: competing input/product reactions, last-transfer suggestions, temperature and equipment filtering, quantized batch thresholds.');
+
 
 
 
@@ -539,6 +561,21 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  assert.equal(dipView.state('amount'),180);
  assert(dipView.get('plan').innerHTML.includes('Planned output: 180 u'));
  console.log('Passed: practical planner UI, recommended target controls and container switching.');
+ const inapView=loadLink('#planner/Inaprovaline/90//1');
+ assert(inapView.get('plan').innerHTML.includes('Mixing caution'));
+ assert(/Add carbon \(30 u per batch\) LAST, all at once/i.test(inapView.get('plan').innerHTML));
+ assert(inapView.get('plan').innerHTML.includes('data-chem="Bicaridine"'));
+ const inapRecipe=loadLink('#reagent/Inaprovaline/recipes');
+ assert(/Add carbon LAST, all at once/i.test(inapRecipe.get('content').innerHTML));
+ const bicaView=loadLink('#planner/Bicaridine/90//1');
+ assert(/Add carbon \(15 u per batch\) LAST, all at once/i.test(bicaView.get('plan').innerHTML));
+ const punctView=loadLink('#planner/Puncturase/90//1');
+ assert(/Add bicaridine .*LAST, all at once/i.test(punctView.get('plan').innerHTML));
+ assert(punctView.get('plan').innerHTML.includes('data-chem="Razorium"'));
+ const plainView=loadLink('#planner/Dylovene/90//1');
+ assert(!plainView.get('plan').innerHTML.includes('Mixing caution'));
+ console.log('Passed: mixing warnings in recipe cards, whole-portion amounts in intermediate steps, and no warning for an unaffected recipe.');
+
 
 
 
