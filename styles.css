@@ -202,3 +202,10 @@ a[data-atlas-nav]:focus-visible,nav a.navbtn:focus-visible{outline:2px solid var
 .pill-ingredient>span{display:flex;gap:8px;align-items:center;min-width:0;overflow-wrap:anywhere}.pill-qty{display:flex;align-items:center;gap:4px}.pill-qty input{width:90px;max-width:100%}
 .pill-add{display:flex;gap:8px;margin:12px 0;align-items:center}.pill-add select{flex:1;min-width:0;max-width:440px}.pill-separate{display:flex;align-items:center;gap:8px;margin:14px 0;font-size:14px}.pill-editor #pillEditorTotal{font-weight:650;margin-bottom:8px}.pill-editor .pill-actions{margin-top:14px}
 @media(max-width:550px){.pill-ingredient{gap:6px}.pill-qty input{width:70px}.pill-selector .control{min-width:100%}.pill-add select{width:100%}}
+
+/* Folder reordering uses the same handles and insertion cues as saved plans. */
+.saved-folder-row{display:grid;grid-template-columns:26px minmax(0,1fr);gap:4px;align-items:stretch;position:relative;min-width:0;border-radius:7px}
+.folder-drag-handle{font-size:18px;align-self:center;min-width:24px}.saved-folder-row>.saved-folder{min-width:0}
+.saved-folder-row.dragging{opacity:.8;outline:1px solid var(--accent);outline-offset:-1px;background:var(--panel2)}
+.saved-folder-row.drop-before::before,.saved-folder-row.drop-after::after{content:"";position:absolute;left:0;right:0;height:3px;border-radius:2px;background:var(--accent);pointer-events:none;z-index:1}
+.saved-folder-row.drop-before::before{top:-2px}.saved-folder-row.drop-after::after{bottom:-2px}

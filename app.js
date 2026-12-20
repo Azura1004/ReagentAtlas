@@ -113,7 +113,7 @@ function openSaved(folderId,planId,{write=true,adjacent=false}={}){
  if(write)writeSavedHash(f.id,p.id,adjacent,linked);
  window.scrollTo?.(0,0);
 }
-let lastOpened=null,draggedPlan=null,dropMarker=null;
+let lastOpened=null,draggedPlan=null,draggedFolder=null,dropMarker=null;
 function savedHash(folderId='',planId=''){
  return 'saved'+(folderId?'/'+encodeURIComponent(folderId):'')+(planId?'/'+encodeURIComponent(planId):'');
 }
@@ -169,6 +169,15 @@ function moveSavedPlan(folderId,planId,targetId,after=false){
  if(newIndex===index)return false;
  next.splice(newIndex,0,plan);f.plans=next;persistSaved();return true;
 }
+function moveSavedFolder(folderId,targetId,after=false){
+ if(folderId===targetId)return false;
+ const index=savedFolders.findIndex(f=>f.id===folderId),target=savedFolders.findIndex(f=>f.id===targetId);
+ if(index<0||target<0)return false;
+ const next=savedFolders.slice(),[folder]=next.splice(index,1);
+ const newIndex=next.findIndex(f=>f.id===targetId)+(after?1:0);
+ if(newIndex===index)return false;
+ next.splice(newIndex,0,folder);savedFolders=next;persistSaved();return true;
+}
 // The last-opened highlight is a return-navigation cue, not a selection.
 function clearLastOpenedHighlight(){
  if(lastOpened)$('saved-row-'+lastOpened.id)?.classList.remove?.('last-opened');
@@ -180,17 +189,31 @@ function clearDropMarker(){
 function finishDrag(){
  clearDropMarker();
  if(draggedPlan)$('saved-row-'+draggedPlan.id)?.classList.remove('dragging');
- draggedPlan=null;
+ if(draggedFolder)$('saved-folder-row-'+draggedFolder)?.classList.remove('dragging');
+ draggedPlan=null;draggedFolder=null;
 }
 function dragTarget(e){
+ if(draggedFolder){
+  const row=e.target.closest?.('[data-saved-folder-row]');
+  if(!row?.dataset.savedFolderRow||row.dataset.savedFolderRow===draggedFolder)return null;
+  const r=row.getBoundingClientRect();return {row,after:e.clientY>=r.top+r.height/2};
+ }
  const row=e.target.closest?.('[data-saved-row]');
  if(!draggedPlan||!row||row.dataset.rowFolder!==draggedPlan.folder||row.dataset.savedRow===draggedPlan.id)return null;
  const r=row.getBoundingClientRect();
  return {row,after:e.clientY>=r.top+r.height/2};
 }
 document.addEventListener('dragstart',e=>{
+ if(mode!=='saved')return;
+ const folderHandle=e.target.closest?.('[data-drag-folder]');
+ if(folderHandle?.dataset.dragFolder){
+  finishDrag();clearLastOpenedHighlight();draggedFolder=folderHandle.dataset.dragFolder;
+  if(e.dataTransfer){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',draggedFolder)}
+  $('saved-folder-row-'+draggedFolder)?.classList.add('dragging');return;
+ }
  const h=e.target.closest?.('[data-drag-plan]');
- if(!h||mode!=='saved')return;
+ if(!h?.dataset.dragPlan)return;
+ finishDrag();
  clearLastOpenedHighlight();
  draggedPlan={folder:h.dataset.planFolder,id:h.dataset.dragPlan};
  if(e.dataTransfer){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',draggedPlan.id)}
@@ -207,14 +230,22 @@ document.addEventListener('drop',e=>{
  const target=dragTarget(e);
  if(!target){finishDrag();return}
  e.preventDefault();
- const changed=moveSavedPlan(draggedPlan.folder,draggedPlan.id,target.row.dataset.savedRow,target.after);
+ const changed=draggedFolder?moveSavedFolder(draggedFolder,target.row.dataset.savedFolderRow,target.after):moveSavedPlan(draggedPlan.folder,draggedPlan.id,target.row.dataset.savedRow,target.after);
  finishDrag();
  if(changed){savedNotice='';render()}
 });
 document.addEventListener('dragend',finishDrag);
 document.addEventListener('keydown',e=>{
+ if(mode!=='saved'||!['ArrowUp','ArrowDown'].includes(e.key))return;
+ const folderHandle=e.target.closest?.('[data-drag-folder]');
+ if(folderHandle?.dataset.dragFolder){
+  e.preventDefault();const id=folderHandle.dataset.dragFolder,after=e.key==='ArrowDown';
+  const index=savedFolders.findIndex(f=>f.id===id),neighbor=savedFolders[index+(after?1:-1)];
+  if(index>=0&&neighbor&&moveSavedFolder(id,neighbor.id,after)){clearLastOpenedHighlight();render();$('drag-folder-'+id)?.focus?.()}
+  return;
+ }
  const h=e.target.closest?.('[data-drag-plan]');
- if(!h||!['ArrowUp','ArrowDown'].includes(e.key))return;
+ if(!h?.dataset.dragPlan)return;
  e.preventDefault();
  const f=folderById(h.dataset.planFolder),i=f?.plans.findIndex(p=>p.id===h.dataset.dragPlan)??-1;
  const after=e.key==='ArrowDown',neighbor=f?.plans[i+(after?1:-1)];
@@ -271,7 +302,7 @@ function renderSavePanel(){
 function savedView(){
  const f=folderById(activeFolder)||savedFolders[0];
  if(f)activeFolder=f.id;
- const folders=savedFolders.map(x=>'<a data-atlas-nav href="'+esc(savedHref(x.id))+'" class="saved-folder '+(x.id===activeFolder?'selected':'')+'" data-folder="'+esc(x.id)+'"><span class="folder-icon" aria-hidden="true">▰</span><span>'+esc(x.name)+'</span><span class="folder-count">'+x.plans.length+'</span></a>').join('');
+ const folders=savedFolders.map(x=>'<div class="saved-folder-row" id="saved-folder-row-'+esc(x.id)+'" data-saved-folder-row="'+esc(x.id)+'"><button class="drag-handle folder-drag-handle" id="drag-folder-'+esc(x.id)+'" draggable="true" data-drag-folder="'+esc(x.id)+'" aria-label="Reorder folder '+esc(x.name)+'; drag or use up and down arrows" title="Drag to reorder or use Up/Down keys">&#x283F;</button><a data-atlas-nav href="'+esc(savedHref(x.id))+'" draggable="false" class="saved-folder '+(x.id===activeFolder?'selected':'')+'" data-folder="'+esc(x.id)+'"><span class="folder-icon" aria-hidden="true">&#x1F4C1;</span><span>'+esc(x.name)+'</span><span class="folder-count">'+x.plans.length+'</span></a></div>').join('');
  const plans=f?.plans.map((p,i)=>{
   const exists=Boolean(R[p.reagent]),stale=exists&&restoreRoute(p)===null;
   const reagentLink=html=>exists?navLink(catalogHref(p.reagent),'class="link saved-reagent-link" data-chem="'+esc(p.reagent)+'"',html):html;
@@ -1041,7 +1072,7 @@ document.addEventListener('input',e=>{if(handlePillInput(e))return;if(e.target.i
 document.addEventListener('change',e=>{if(handlePillChange(e))return;const k=e.target.dataset?.labelOption;if(k&&Object.hasOwn(LABEL_DEFAULT,k)){const v=typeof LABEL_DEFAULT[k]==='boolean'?e.target.checked:typeof LABEL_DEFAULT[k]==='number'?Number(e.target.value):e.target.value;if(k==='dose'&&(!(v>0)||v>1000)){e.target.value=labelPrefs.dose;return}labelPrefs[k]=v;refreshLabelSettings();return}if(e.target.id==='importSaved'){importSaved(e.target.files?.[0]);return}if(e.target.id==='saveFolder'){$('newFolderControl').hidden=e.target.value!=='new';return}if(e.target.id==='batchVessel'){if(Object.hasOwn(P.machine.containers,e.target.value)){batchVessel=e.target.value;try{window.localStorage.setItem(BATCH_VESSEL_KEY,batchVessel)}catch(err){}drawPlan()}return}if(e.target.id==='dispenserToggle'){useDispenser=e.target.checked;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser);return}if(e.target.id==='route'||e.target.id==='desiredAmount'){amount=readTargetAmount();recipe=$('route').value;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser)}});
 window.addEventListener('storage',e=>{
  if(e.key===SAVED_KEY){
-  try{savedFolders=e.newValue?validSaved(JSON.parse(e.newValue)):[];if(mode==='saved'&&!draggedPlan)render()}catch(err){}
+  try{savedFolders=e.newValue?validSaved(JSON.parse(e.newValue)):[];if(mode==='saved'&&!draggedPlan&&!draggedFolder)render()}catch(err){}
  }
  if(e.key===LABEL_CUSTOM_KEY){
   try{

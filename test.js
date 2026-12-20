@@ -368,6 +368,31 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  const handle={dataset:{dragPlan:'bica',planFolder:'medical'}};
  const row={dataset:{savedRow:'pyra',rowFolder:'medical'},getBoundingClientRect:()=>({top:0,height:100}),classList:{add(){},remove(){}}};
  const transfer={setData(){}};
+ // Folder handles reorder the folder list independently of the plans inside it.
+ assert(el('content').innerHTML.includes('data-drag-folder="medical"'));
+ const folderHandle={dataset:{dragFolder:'medical'}};
+ const folderRow={dataset:{savedFolderRow:'other'},getBoundingClientRect:()=>({top:0,height:100}),classList:{add(){},remove(){}}};
+ events.dragstart({target:{closest:()=>folderHandle},dataTransfer:transfer});
+ events.dragover({target:{closest:()=>folderRow},clientY:90,preventDefault(){},dataTransfer:transfer});
+ events.drop({target:{closest:()=>folderRow},clientY:90,preventDefault(){}});
+ assert.equal(nstate('savedFolders.map(f=>f.id).join(",")'),'other,medical');
+ assert.equal(JSON.parse(dataStore['reagent-atlas.saved-plans.v1']).folders.map(f=>f.id).join(','),'other,medical');
+ assert.equal(nstate('activeFolder'),'medical');assert.equal(loc.hash,'#saved/medical');
+ assert.equal(nstate('folderById("medical").plans.map(p=>p.id).join(",")'),'pyra,dylo,bica');
+ const reorderedDom={};const reorderedEl=id=>reorderedDom[id]??={innerHTML:'',textContent:'',value:'',checked:true,classList:{toggle(){},add(){},remove(){}},addEventListener(){},scrollIntoView(){},focus(){}};
+ const reorderedCtx={console,makePlanner:require('./planner.js'),location:{hash:'#saved/medical'},document:{getElementById:reorderedEl,addEventListener(){}},window:{CHEM_DATA:d,localStorage:browserStorage,addEventListener(){}}};
+ vm.createContext(reorderedCtx);vm.runInContext(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),reorderedCtx);
+ assert.equal(vm.runInContext('savedFolders.map(f=>f.id).join(",")',reorderedCtx),'other,medical');
+ // A folder cannot be dropped on a plan row; keyboard ordering also persists.
+ events.dragstart({target:{closest:()=>folderHandle},dataTransfer:transfer});
+ events.drop({target:{closest:()=>row},clientY:15,preventDefault(){}});
+ assert.equal(nstate('savedFolders.map(f=>f.id).join(",")'),'other,medical');
+ assert.equal(nstate('draggedFolder'),null);
+ events.keydown({target:{closest:()=>folderHandle},key:'ArrowUp',preventDefault(){}});
+ assert.equal(nstate('savedFolders.map(f=>f.id).join(",")'),'medical,other');
+ assert.equal(JSON.parse(dataStore['reagent-atlas.saved-plans.v1']).folders.map(f=>f.id).join(','),'medical,other');
+ assert.equal(nstate('activeFolder'),'medical');
+ console.log('Passed: folder drag/drop, keyboard order, active selection, cross-type rejection and order persistence.');
  events.dragstart({target:{closest:()=>handle},dataTransfer:transfer});
  events.dragover({target:{closest:()=>row},clientY:15,preventDefault(){},dataTransfer:transfer});
  events.drop({target:{closest:()=>row},clientY:15,preventDefault(){}});
