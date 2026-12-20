@@ -192,3 +192,13 @@ a[data-atlas-nav]:focus-visible,nav a.navbtn:focus-visible{outline:2px solid var
 .mixing-formula{font-weight:600;line-height:1.5}
 .mixing-formula .link{font-weight:600}
 .mixing-footnote{font-size:11px;margin-top:8px}
+
+/* Editable pill recipes */
+.pill-selector{display:flex;flex-wrap:wrap;align-items:end;gap:14px;margin-bottom:16px}
+.pill-selector .control{flex:1;min-width:180px;max-width:420px}.pill-selector .control select{width:100%;max-width:none}
+.pill-selector:last-child{margin:16px 0 0}.pill-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill-editor{max-width:840px}.pill-editor>.control{max-width:480px;margin-bottom:16px}
+.pill-ingredients{margin:12px 0}.pill-ingredient{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}
+.pill-ingredient>span{display:flex;gap:8px;align-items:center;min-width:0;overflow-wrap:anywhere}.pill-qty{display:flex;align-items:center;gap:4px}.pill-qty input{width:90px;max-width:100%}
+.pill-add{display:flex;gap:8px;margin:12px 0;align-items:center}.pill-add select{flex:1;min-width:0;max-width:440px}.pill-separate{display:flex;align-items:center;gap:8px;margin:14px 0;font-size:14px}.pill-editor #pillEditorTotal{font-weight:650;margin-bottom:8px}.pill-editor .pill-actions{margin-top:14px}
+@media(max-width:550px){.pill-ingredient{gap:6px}.pill-qty input{width:70px}.pill-selector .control{min-width:100%}.pill-add select{width:100%}}

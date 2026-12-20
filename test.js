@@ -601,6 +601,46 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  assert.equal(pills.state('defaultPillLabel(0)'),'PSN- | Heals 20 Poison | OD 3');
  assert.equal(pills.state('defaultPillLabel(4)'),'RADS+ | Heals 60 Radiation | OD 2 | DONT MIX');
  assert.equal(pills.state('pillEffectLabels.length'),pills.state('pillRecipes.length'));
+ const pillClick=(id,dataset={})=>pills.ev2.click({target:{closest:()=>({id,dataset})}});
+ const setPillAmount=(id,value)=>pills.ev2.input({target:{dataset:{pillAmount:id},valueAsNumber:value}});
+ pillClick('pillNewRecipe');
+ assert(pills.get('content').innerHTML.includes('Create pill recipe'));
+ pills.ev2.input({target:{id:'pillEditorName',value:'Trauma support'}});
+ for(const [id,n] of [['Puncturase',7],['Saline',8],['TranexamicAcid',4],['DexalinPlus',4]]){
+  pills.get('pillIngredientSelect').value=id;pillClick('pillAddIngredient');setPillAmount(id,n);
+ }
+ assert(pills.get('pillEditorIssue').textContent.includes('Remove 3u'));
+ assert(pills.get('pillSaveRecipe').disabled);pillClick('pillSaveRecipe');
+ assert.equal(pills.state('pillRecipes.length'),22);assert(pills.state('pillEditor!==null'));
+ setPillAmount('Saline',5);
+ assert.equal(pills.get('pillEditorIssue').textContent,'');assert(!pills.get('pillSaveRecipe').disabled);
+ assert(pills.get('pillEditorSuggestion').textContent.includes('70Pierce'));
+ pillClick('pillSaveRecipe');assert.equal(pills.state('pillRecipes.length'),23);
+ assert.equal(pills.state('pillTotal(pillRecipes[pillRecipeIndex][1])'),20);
+ assert(pills.get('content').innerHTML.includes('Trauma support'));
+ const customLabel=pills.state('defaultPillLabel()');
+ assert(customLabel.includes('70Pierce')&&customLabel.includes('28Asph')&&customLabel.includes('24Bld')&&customLabel.includes('Bleed')&&customLabel.length<=50);
+ const customIndex=pills.state('pillRecipeIndex'),customKey=pills.state('pillLabelKey()');
+ const reloadedPills=loadLink('#pills');assert.equal(reloadedPills.state('pillRecipes.length'),23);
+ reloadedPills.ev2.change({target:{id:'pillRecipe',value:String(customIndex)}});
+ assert.equal(reloadedPills.state('defaultPillLabel()'),customLabel);
+ pillClick('pillEditRecipe');setPillAmount('Saline',1);pillClick('pillSaveRecipe');
+ assert.equal(pills.state('pillLabelKey()'),customKey);assert.equal(pills.state('pillTotal(pillRecipes[pillRecipeIndex][1])'),16);
+ pills.ev2.change({target:{id:'pillSource',value:'6'}});
+ pills.ev2.input({target:{id:'pillCount',valueAsNumber:15}});
+ assert(pills.get('pillResults').innerHTML.includes('15 pills at 16u each'));
+ assert(pills.get('pillResults').innerHTML.includes('2 \u00d7 7 pills'));
+ pillClick('pillEditRecipe');pillClick('',{removePillIngredient:'Saline'});pillClick('pillSaveRecipe');
+ assert.equal(pills.state('pillTotal(pillRecipes[pillRecipeIndex][1])'),15);
+ pillClick('pillDeleteRecipe');pillClick('pillCancelDelete');assert.equal(pills.state('pillRecipes.length'),23);
+ pillClick('pillDeleteRecipe');pillClick('pillConfirmDelete');assert.equal(pills.state('pillRecipes.length'),22);
+ assert.equal(loadLink('#pills').state('pillRecipes.length'),22);
+ // Presets are editable and removable, and fractional mixes use integer preparation multiples.
+ pills.ev2.change({target:{id:'pillRecipe',value:'0'}});pillClick('pillEditRecipe');setPillAmount('Dylovene',6);pillClick('pillSaveRecipe');
+ assert.equal(pills.state('pillTotal(pillRecipes[0][1])'),16);assert.notEqual(pills.state('defaultPillLabel(0)'),'PSN- | Heals 20 Poison | OD 3');
+ assert.equal(pills.state('pillMixMultiple({Puncturase:7.25,Water:12.75})'),4);
+ pillClick('pillDeleteRecipe');pillClick('pillConfirmDelete');assert.equal(loadLink('#pills').state('pillRecipes.length'),21);
+ console.log('Passed: custom pill creation, 20u limit, editing, dynamic batch capacity, effect labels, fractional ratios and deletion persistence.');
  const reference=loadLink('#reagent/Singulo/overview');
  assert(!p.routes('Singulo').length&&!p.sourceOptions('Singulo').length&&!p.base.has('Singulo'));
  assert(reference.get('content').innerHTML.includes('id="openPlanner"'));
