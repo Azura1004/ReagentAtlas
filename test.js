@@ -52,6 +52,24 @@ for(const id of Object.keys(d.reagents)){
 console.log('Passed: source-derived lab sizes and button amounts, all-reagent whole input batches, Pyrazine rounding, capacity per mix, Diphenhydramine jug split.');
 // Actual reaction overlaps, including partial synthesis and retained product.
 const rx=id=>d.reactions.find(x=>x.id===id);
+const hotAdvice=(id,amount=90,cap=120)=>p.heatingAdvice(p.practicalPlan(id,amount).steps.at(-1),cap);
+const hotDip=hotAdvice('Diphenhydramine');
+assert(hotDip.groups.every(g=>g.recommended.id==='Carbon'&&g.recommended.hot===715.4&&g.excluded.some(x=>x.id==='Oil'&&x.reaction.id==='Ash'&&x.reaction.minTemp===520)));
+assert.equal(hotAdvice('Ammonia').groups[0].recommended.id,'Hydrogen');
+assert.equal(hotAdvice('Sigynate').groups[0].recommended.id,'Water');
+assert.equal(hotAdvice('Insuzine').groups[0].recommended.id,'Silicon');
+assert.equal(hotAdvice('Pyrazine').groups[0].recommended.hot,1033.8);
+assert.match(hotAdvice('Ash').reason,/Single-ingredient/);
+assert.equal(hotAdvice('Bicaridine'),null);
+for(const r of d.reactions.filter(r=>r.minTemp>293.15&&Object.keys(r.products).length)){
+ const id=Object.keys(r.products)[0],step=p.practicalPlan(id,90,r.id).steps.at(-1);
+ if(!step||step.reaction.id!==r.id)continue;
+ for(const cap of Object.values(d.lab.containers)){
+  const advice=p.heatingAdvice(step,cap);
+  for(const g of advice?.groups||[]){if(!g.recommended)continue;assert(g.recommended.final+1e-7>=r.minTemp,r.id);assert(g.recommended.final<=(r.maxTemp??Infinity),r.id);assert(!g.excluded.some(x=>x.id===g.recommended.id));}
+ }
+}
+console.log('Passed: heating recommendations and temperature ranges, including oil decomposition and unequal inputs.');
 const inaproRisks=p.mixingRisks(rx('Inaprovaline'));
 assert(inaproRisks.some(x=>x.kind==='product'&&x.reaction.id==='Bicaridine'&&x.sharedInputs.includes('Carbon')));
 assert.deepEqual(p.suggestedLast(rx('Inaprovaline'),inaproRisks),['Carbon']);
@@ -90,6 +108,23 @@ assert.equal(centrifuge.stock.Nutriment,50);
 assert.equal(centrifuge.steps[0].reaction.equipment[0],'Centrifuge');
 const plasma=p.plan('Plasma',20,'',false);
 assert.equal(plasma.acquisitions[0].source.method,'Gas condenser');
+// A normal synthesis must take precedence over the optional gas condenser.
+assert(!p.base.has('Ammonia'));
+const ammoniaPlan=p.practicalPlan('Ammonia',40);
+assert.deepEqual(ammoniaPlan.stock,{Hydrogen:30,Nitrogen:10});
+assert.deepEqual(ammoniaPlan.steps.map(s=>s.reaction.id),['Ammonia']);
+assert.equal(ammoniaPlan.steps[0].reaction.minTemp,370);
+for(const id of ['Diethylamine','Diphenhydramine']){
+ const plan=p.practicalPlan(id,90);
+ assert(plan.steps.some(s=>s.reaction.id==='Ammonia'),id);
+ assert(plan.steps.findIndex(s=>s.reaction.id==='Ammonia')<plan.steps.findIndex(s=>s.reaction.id==='Diethylamine'),id);
+ assert(!Object.hasOwn(plan.stock,'Ammonia'),id);
+ assert(!plan.acquisitions.some(a=>a.id==='Ammonia'&&a.source.method==='Gas condenser'),id);
+}
+const ammoniaGas=p.sourceOptions('Ammonia').findIndex(s=>s.method==='Gas condenser');
+assert(ammoniaGas>=0);
+assert.equal(p.practicalPlan('Ammonia',40,'source:'+ammoniaGas).acquisitions[0].source.method,'Gas condenser');
+console.log('Passed: ammonia synthesis for direct and intermediate plans, with optional condenser route retained.');
 let i=p.sourceOptions('Toxin').findIndex(s=>s.entity==='FoodMeatSnake');
 assert.equal(p.plan('Toxin',20,'source:'+i,false).acquisitions[0].source.entity,'FoodMeatSnake');
 for(const id of Object.keys(d.reagents)){
@@ -105,6 +140,10 @@ const storage={};const localStorage={getItem:k=>storage[k]??null,setItem:(k,v)=>
 const ctx={console,window:{CHEM_DATA:d,addEventListener(){},localStorage},document:{getElementById:element,addEventListener:(k,v)=>handlers[k]=v},location:{hash:'#Toxin'},makePlanner:require('./planner.js')};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),ctx);
+const heatHtml=vm.runInContext("heatingDetails(P.practicalPlan('Diphenhydramine',90).steps.at(-1))",ctx);
+assert.match(heatHtml,/Heat 1 u of carbon to ~715.4 K/i);
+assert.match(heatHtml,/Avoid preheating: oil \(Ash reaction at 520 K\)/i);
+assert.match(heatHtml,/ChemMaster buffer/);
 function click(dataset={},id=''){handlers.click({target:{closest:()=>({dataset,id})}});}
 // Preserve game data while consistently capitalizing the catalog sidebar.
 const sidebar=element('reagentList').innerHTML;
@@ -271,6 +310,35 @@ element('desiredAmount').value='150';element('route').value='Bicaridine';element
 click({},'updateSavedPlan');
 assert.equal(state('folderById("'+round+'").plans[0].amount'),150);
 assert.equal(state('folderById("'+round+'").plans[0].dispenser'),false);
+// Resaving from the library to the same folder must reuse the existing ID.
+click({},'openCatalog');click({},'openPlanner');click({},'toggleSavePlan');
+assert(element('content').innerHTML.includes('Round-start medical (updates existing plan)'));
+element('saveFolder').value=round;element('savePlanLabel').value='';
+element('desiredAmount').value='180';element('route').value='';element('dispenserToggle').checked=true;
+click({},'commitSavedPlan');
+assert.equal(state('folderById("'+round+'").plans.length'),1);
+assert.equal(state('folderById("'+round+'").plans[0].id'),firstPlan);
+assert.equal(state('openedPlan.id'),firstPlan);
+assert.equal(state('folderById("'+round+'").plans[0].amount'),180);
+assert.equal(state('folderById("'+round+'").plans[0].route.kind'),'auto');
+assert.equal(state('folderById("'+round+'").plans[0].dispenser'),true);
+assert.equal(state('folderById("'+round+'").plans[0].label'),'Round start brute');
+assert(element('content').innerHTML.includes('Updated Round start brute in Round-start medical'));
+click({},'toggleSavePlan');element('saveFolder').value=round;element('savePlanLabel').value='New name';
+element('desiredAmount').value='150';element('route').value='Bicaridine';element('dispenserToggle').checked=false;
+click({},'commitSavedPlan');
+assert.equal(state('folderById("'+round+'").plans.length'),1);
+assert.equal(state('folderById("'+round+'").plans[0].label'),'New name');
+click({},'toggleSavePlan');element('saveFolder').value=round;element('savePlanLabel').value='Round start brute';
+click({},'commitSavedPlan');
+click({},'toggleSavePlan');element('saveFolder').value=nukie;element('savePlanLabel').value='';
+click({},'commitSavedPlan');
+assert.equal(state('folderById("'+nukie+'").plans.length'),1);
+assert.notEqual(state('openedPlan.id'),firstPlan);
+assert.equal(state('folderById("'+round+'").plans[0].amount'),150);
+const independentCopy=state('openedPlan.id');
+click({},'viewSavedPlans');click({removePlan:independentCopy,planFolder:nukie});
+console.log('Passed: same-folder reagent saving updates in place, preserves custom names by default and allows copies in other folders.');
 click({select:'Toxin'});click({tab:'sources'});
 const sourceIdx=p.sourceOptions('Toxin').findIndex(x=>x.entity==='ChemistryBottleToxin');
 assert(sourceIdx>=0);

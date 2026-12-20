@@ -79,16 +79,23 @@ function restoreRoute(p){
  }
  return null;
 }
+function existingPlanFor(f,id){
+ // Prefer the plan currently being edited if an older folder has duplicates.
+ return (openedPlan?.folder===f.id&&f.plans.find(p=>p.id===openedPlan.id&&p.reagent===id))||f.plans.find(p=>p.reagent===id);
+}
 function savePlanToFolder(f,label){
  const a=Number($('desiredAmount').value),v=$('route').value,disp=$('dispenserToggle').checked;
  if(!Number.isFinite(a)||a<=0)throw Error('Enter a positive target quantity.');
  const r=routeSnapshot(selected,v);
  // Verify the current settings can be planned before storing them.
  P.practicalPlan(selected,a,v,disp);
- f.plans.push({id:uniqueId(),reagent:selected,label:String(label||'').trim().slice(0,120),amount:a,dispenser:disp,route:r,revision:D.meta.commit});
+ const existing=existingPlanFor(f,selected),newLabel=String(label||'').trim().slice(0,120);
+ const p=existing||{id:uniqueId(),reagent:selected,label:''};
+ Object.assign(p,{label:newLabel||p.label,amount:a,dispenser:disp,route:r,revision:D.meta.commit});
+ if(!existing)f.plans.push(p);
  amount=a;recipe=v;useDispenser=disp;activeFolder=f.id;persistSaved();
- savedNotice='Saved to '+f.name+'.';savePanel=false;const linked=window.history?.state?.atlasSavedFrom===f.id;
- openedPlan={folder:f.id,id:f.plans.at(-1).id};lastOpened=null;routeWarning='';
+ savedNotice=existing?'Updated '+(p.label||displayName(p.reagent))+' in '+f.name+'.':'Saved to '+f.name+'.';savePanel=false;const linked=window.history?.state?.atlasSavedFrom===f.id;
+ openedPlan={folder:f.id,id:p.id};lastOpened=null;routeWarning='';
  writeSavedHash(f.id,openedPlan.id,true,linked);
 }
 function updateOpenedPlan(){
@@ -294,11 +301,11 @@ function handleLocation(){
 }
 
 function renderSavePanel(){
- const options=savedFolders.map(f=>'<option value="'+esc(f.id)+'"'+(f.id===activeFolder?' selected':'')+'>'+esc(f.name)+'</option>').join('');
+ const options=savedFolders.map(f=>'<option value="'+esc(f.id)+'"'+(f.id===activeFolder?' selected':'')+'>'+esc(f.name)+(existingPlanFor(f,selected)?' (updates existing plan)':'')+'</option>').join('');
  const open=folderById(openedPlan?.folder)?.plans.find(x=>x.id===openedPlan?.id&&x.reagent===selected);
  return '<div class="save-plan-bar"><button id="toggleSavePlan" class="small-btn">'+(savePanel?'Cancel':'Save to folder')+'</button>'+(open?'<button id="updateSavedPlan" class="small-btn">Update saved plan</button><span class="muted">Editing '+esc(folderById(openedPlan.folder).name)+'</span>':'')+'<a data-atlas-nav href="'+esc(savedHref(openedPlan?.folder||activeFolder))+'" id="viewSavedPlans" class="small-btn">View saved plans</a></div>'+
  (savedNotice?'<div class="save-notice" role="status">'+esc(savedNotice)+'</div>':'')+(storageWarning?'<div class="conditions">'+esc(storageWarning)+'</div>':'')+(routeWarning?'<div class="conditions save-warning">'+esc(routeWarning)+'</div>':'')+
- (savePanel?'<div class="card save-form"><div class="control"><label for="saveFolder">Folder</label><select id="saveFolder">'+options+'<option value="new"'+(!savedFolders.length?' selected':'')+'>+ New folder</option></select></div><div class="control" id="newFolderControl"'+(savedFolders.length?' hidden':'')+'><label for="saveNewFolder">New folder name</label><input id="saveNewFolder" maxlength="100" placeholder="e.g. Round-start medical"></div><div class="control"><label for="savePlanLabel">Plan name (optional)</label><input id="savePlanLabel" maxlength="120" placeholder="'+esc(displayName(selected))+'"></div><button id="commitSavedPlan" class="primary">Save plan</button><div id="saveError" class="red" role="alert"></div></div>':'');
+ (savePanel?'<div class="card save-form"><div class="control"><label for="saveFolder">Folder</label><select id="saveFolder">'+options+'<option value="new"'+(!savedFolders.length?' selected':'')+'>+ New folder</option></select></div><div class="control" id="newFolderControl"'+(savedFolders.length?' hidden':'')+'><label for="saveNewFolder">New folder name</label><input id="saveNewFolder" maxlength="100" placeholder="e.g. Round-start medical"></div><div class="control"><label for="savePlanLabel">Plan name (optional; blank keeps existing name)</label><input id="savePlanLabel" maxlength="120" placeholder="'+esc(displayName(selected))+'"></div><button id="commitSavedPlan" class="primary">Save plan</button><div id="saveError" class="red" role="alert"></div></div>':'');
 }
 function savedView(){
  const f=folderById(activeFolder)||savedFolders[0];
@@ -513,7 +520,7 @@ function mixingWarnings(r,step=null){
  let instruction='';
  if(last&&onPath.length){
   const other=Object.keys(r.reactants).filter(id=>id!==last);
-  instruction='<div class="mixing-instruction"><strong>Add '+esc(name(last))+esc(quantity(last))+' LAST, all at once.</strong> '+(other.length?'Prepare '+names(other)+' first in a clean container, then transfer the entire '+esc(name(last))+' portion at once. ':'')+'Do not add it in separate dispenser clicks or top up finished product. '+(r.minTemp>293.15?'Finish combining the ingredients before heating. ':'')+'Use exact recipe ratios and start each batch in a clean container.</div>';
+  instruction='<div class="mixing-instruction"><strong>Add '+esc(name(last))+esc(quantity(last))+' LAST, all at once.</strong> '+(other.length?'Prepare '+names(other)+' first in a clean container, then transfer the entire '+esc(name(last))+' portion at once. ':'')+'Do not add it in separate dispenser clicks or top up finished product. '+(r.minTemp>293.15?'For normal heating, finish combining the ingredients before heating. ':'')+'Use exact recipe ratios and start each batch in a clean container.</div>';
  }else if(onPath.length){
   const before=onPath.some(x=>x.kind==='input'&&x.atTarget&&x.earlier||x.kind==='input'&&x.beforeTarget||x.unavoidable);
   instruction='<div class="mixing-instruction"><strong>'+(before?'Mixing all at once may not prevent these reactions.':'Combine the full recipe ratios before the intended reaction starts.')+'</strong> '+(before?'Check the temperature, required equipment and reaction priority; a different preparation method may be needed.':'Avoid adding more reactant to the finished product. Keep each batch separate until the intended reaction is complete.')+'</div>';
@@ -1037,6 +1044,19 @@ function recommendedTargets(plan){
  const options=P.recommendations(plan,selected,recipe,useDispenser);
  return '<div class="batch-recs"><h3>Recommended target quantities</h3><div class="batch-chips">'+options.map(x=>'<button class="small-btn '+(x.amount===amount?'selected':'')+'" data-target-amount="'+x.amount+'" title="'+esc(x.label)+'"><strong>'+fmt(x.amount)+' u</strong><span>'+esc(x.label)+'</span></button>').join('')+'</div><p class="muted">Suggested from the selected recipe and container capacity. Intermediate batches may leave extra reagents.</p></div>';
 }
+function heatingDetails(step){
+ const advice=P.heatingAdvice(step,P.machine.containers[batchVessel]);
+ if(!advice)return '';
+ const heading='<strong>1u heating trick</strong>';
+ if(advice.reason)return '<div class="mixing-instruction">'+heading+'<div>'+esc(advice.reason)+'</div></div>';
+ return '<div class="mixing-instruction heating-advice">'+heading+advice.groups.map(g=>{
+  const h=g.recommended,prefix=advice.groups.length>1||g.count>1?g.count+'x batches (each): ':'';
+  const avoid=g.excluded.map(x=>esc(name(x.id))+' ('+esc(title(x.reaction.id))+' reaction'+(x.reaction.minTemp!=null?' at '+fmt(x.reaction.minTemp)+' K':'')+')').join('; ');
+  if(!h)return '<div>'+esc(prefix)+'No suitable ingredient found for this shortcut. Check the mixing warnings and use controlled heating.</div>'+(avoid?'<div class="conditions">Avoid preheating: '+avoid+'.</div>':'');
+  const cap=Math.max(...(P.machine.hotplateContainers||['LargeBeaker']).map(id=>P.machine.containers[id]||0));
+  return '<div>'+esc(prefix)+'<strong>Heat 1 u of '+esc(name(h.id))+' to ~'+fmt(h.hot)+' K.</strong> '+(h.amount>cap?'Prepare '+fmt(h.amount)+' u total in compatible beakers: repeat the 1u heating and ChemMaster fill in portions of at most '+cap+' u, all at the same temperature. Combine the hot portions in a clean larger container before the final transfer. ':h.amount>1?'Use the ChemMaster buffer to add '+fmt(h.amount-1)+' u of the same reagent into that hot beaker (total '+fmt(h.amount)+' u). ':'')+'Transfer the full hot portion into the other premixed ingredients'+(step.reaction.equipment.length?' using the required reaction equipment':'')+'.</div>'+(avoid?'<div class="conditions">Avoid preheating: '+avoid+'.</div>':'');
+ }).join('')+'<div class="muted">Approximate stock temperature assumes other ingredients are at 293.15 K. Normal pouring averages temperature; use the ChemMaster to fill the hot beaker. Watch for overshoot and check mixing warnings.</div></div>';
+}
 function batchDetails(step){
  const cap=P.machine.containers[batchVessel],groups=P.batchGroups(step,cap);
  if(!groups)return '<p class="conditions">A whole-unit batch exceeds the '+esc(batchContainerName(batchVessel))+' capacity; use a larger compatible container or another route.</p>';
@@ -1069,7 +1089,7 @@ function drawPlan(){
  const plan=P.practicalPlan(selected,amount,recipe,useDispenser);
  $('batchRecommendations').innerHTML=recommendedTargets(plan);
  const stock=alphabeticalEntries(plan.stock);
- const steps=plan.steps.map((s,i)=>'<article class="card step"><div class="step-label"><span class="step-number">'+(i+1)+'</span><h3 style="margin:0">'+esc(title(s.reaction.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">'+(s.reaction.equipment.length?esc(s.reaction.equipment.join(', ')):'Mix')+'</div>'+alphabeticalChems(s.inputs).map(x=>row(x.id,x.amount,x.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Produces</div>'+alphabeticalChems(s.products).map(x=>row(x.id,x.amount)).join('')+'</div></div>'+conditions(s.reaction)+mixingWarnings(s.reaction,s)+batchDetails(s)+'</article>').join('');
+ const steps=plan.steps.map((s,i)=>'<article class="card step"><div class="step-label"><span class="step-number">'+(i+1)+'</span><h3 style="margin:0">'+esc(title(s.reaction.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">'+(s.reaction.equipment.length?esc(s.reaction.equipment.join(', ')):'Mix')+'</div>'+alphabeticalChems(s.inputs).map(x=>row(x.id,x.amount,x.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Produces</div>'+alphabeticalChems(s.products).map(x=>row(x.id,x.amount)).join('')+'</div></div>'+conditions(s.reaction)+mixingWarnings(s.reaction,s)+batchDetails(s)+heatingDetails(s)+'</article>').join('');
  $('plan').innerHTML='<div class="plan-output"><strong>Planned output: '+fmt(plan.produced)+' u '+esc(name(selected))+'</strong>'+(plan.produced>amount+1e-8?'<span class="conditions"> (rounded up from '+fmt(amount)+' u for whole-unit inputs)</span> <button class="small-btn" data-target-amount="'+plan.produced+'">Use '+fmt(plan.produced)+' u as target</button>':'')+'<div class="muted">Whole-unit reagent inputs. Extra products are shown separately.</div></div><div class="planner-grid"><div><h2>Required starting reagents</h2><div class="card">'+stock.map(([k,v])=>row(k,v)).join('')+'</div><h2 style="margin-top:22px">How to obtain</h2><div class="card">'+alphabeticalChems(plan.acquisitions).map(acquisitionCard).join('')+'</div>'+(Object.keys(plan.catalysts).length?'<h2 style="margin-top:22px">Reusable catalysts</h2><div class="card">'+alphabeticalEntries(plan.catalysts).map(([k,v])=>row(k,v)).join('')+'</div>':'')+(Object.keys(plan.surplus).length?'<h2 style="margin-top:22px">Extra products</h2><div class="card">'+alphabeticalEntries(plan.surplus).map(([k,v])=>row(k,v)).join('')+'</div>':'')+'</div><div><h2>Preparation steps</h2>'+(steps||'<div class="empty">No synthesis required or available. Obtain the reagent directly.</div>')+'</div></div>'+(plan.warnings.length?'<div class="card conditions" style="margin-top:20px">'+plan.warnings.map(esc).join('<br>')+'</div>':'')+'<p class="muted">Whole-unit input batches use the listed container capacity and recipe ratios, including catalysts. Check equipment compatibility, heating, competing reactions and mixed-source separation in-game; surplus is not automatically reused across steps.</p>';
  }catch(e){$('plan').innerHTML='<div class="empty">'+esc(e.message)+'</div>';if($('batchRecommendations'))$('batchRecommendations').innerHTML=''}
 }

@@ -107,7 +107,7 @@ def main():
         if val(own,'abstract',False): continue
         f=resolve(id)
         name=val(f,'name',id); desc=val(f,'desc',''); phys=val(f,'physicalDesc','')
-        reagents[id]={'id':id,'name':loc.get(name,id),'description':loc.get(desc,''),'group':val(f,'group','Other'),'color':val(f,'color','#8b9aaf'),'physical':loc.get(phys,phys.replace('reagent-physical-desc-','')),'worksOnTheDead':val(f,'worksOnTheDead',False),'metabolism':effect_groups(f),'plants':effect_list(block(f,'plantMetabolism')),'reactive': '\n'.join(block(f,'reactiveEffects')),'tiles':effect_list(block(f,'tileReactions')),'source':str(p.relative_to(repo)).replace('\\','/'),'parent':listval(own,'parent')}
+        reagents[id]={'id':id,'name':loc.get(name,id),'description':loc.get(desc,''),'group':val(f,'group','Other'),'color':val(f,'color','#8b9aaf'),'physical':loc.get(phys,phys.replace('reagent-physical-desc-','')),'specificHeat':val(f,'specificHeat',1.0),'worksOnTheDead':val(f,'worksOnTheDead',False),'metabolism':effect_groups(f),'plants':effect_list(block(f,'plantMetabolism')),'reactive': '\n'.join(block(f,'reactiveEffects')),'tiles':effect_list(block(f,'tileReactions')),'source':str(p.relative_to(repo)).replace('\\','/'),'parent':listval(own,'parent')}
     reactions=[]
     for p,f,_ in records(root/'Recipes'/'Reactions','reaction'):
         r={'id':val(f,'id'),'reactants':{},'products':{},'source':str(p.relative_to(repo)).replace('\\','/')}

@@ -117,10 +117,11 @@ function makePlanner(data){
    opts=opts.sort((a,b)=>scoreRoute(a,next)-scoreRoute(b,next)||a.id.localeCompare(b.id));
    const d=directChoice(id);
    const ordinary=opts.filter(r=>!r.sourceReaction);
-   // Retain normal syntheses where possible. Condensable gases are direct sources;
-   // breakdowns are considered when no normal route is practical.
+   // Prefer an ordinary synthesis when it is practical, including reagents
+   // like Ammonia that also have an atmos condenser route. Condensation
+   // still takes priority over gas extraction via breakdown reactions.
    let r=forced?opts.find(x=>x.id===forced):ordinary.find(x=>scoreRoute(x,next)<100)||opts[0];
-   if(!forced&&d&&(d.method==='Gas condenser'||!r||scoreRoute(r,next)>=100||(r.sourceReaction&&scoreRoute(r,next)>12))){obtain(id,n,d);return}
+   if(!forced&&d&&(!r||scoreRoute(r,next)>=100||(r.sourceReaction&&(d.method==='Gas condenser'||scoreRoute(r,next)>12)))){obtain(id,n,d);return}
    if(!r||(!forced&&scoreRoute(r,next)>=1e4)||stack.size>10){obtain(id,n,d);return}
    const unit=practical?factorUnit(r,id):null;
    const factor=practical?clean(whole(n/r.products[id]/unit)*unit):r.quantized?Math.ceil(n/r.products[id]-1e-9):n/r.products[id];
@@ -159,6 +160,40 @@ function makePlanner(data){
   const count=Math.floor(step.factor/l.comfortable+epsilon),rest=clean(step.factor-count*l.comfortable);
   return [...(count?[group(count,l.comfortable)]:[]),...(rest>epsilon?[group(1,rest)]:[])];
  }
+ // Heat 1u, then fill that same beaker from the ChemMaster buffer: the
+ // game's temperature-less TryAddReagent path preserves solution temperature.
+ // The final pour DOES average heat capacity, so the stock needs extra heat.
+ function heatingAdvice(step,capacity){
+  const r=step.reaction;
+  if(!(r.minTemp>room))return null;
+  if(step.inputs.length<2)return {reason:'Single-ingredient reaction: heat the intended reagent normally.',groups:[]};
+  const batches=batchGroups(step,capacity);
+  if(!batches)return null;
+  const heat=x=>x.amount*(data.reagents[x.id]?.specificHeat??1);
+  const canReact=(other,ids,volumes)=>Object.keys(other.reactants).every(id=>ids.has(id)&&(!other.quantized||volumes[id]+epsilon>=other.reactants[id].amount));
+  const groups=batches.map(g=>{
+   const total=g.inputs.reduce((sum,x)=>sum+heat(x),0),volumes=Object.fromEntries(g.inputs.map(x=>[x.id,x.amount]));
+   const excluded=[],candidates=[];
+   for(const x of g.inputs){
+    if(x.amount<1||heat(x)<=0)continue;
+    const hot=Math.ceil((room+(r.minTemp-room)*total/heat(x))*10+1e-7)/10;
+    const final=room+(hot-room)*heat(x)/total;
+    if(final>(r.maxTemp??Infinity))continue;
+    const pure=data.reactions.find(other=>other.id!==r.id&&!other.equipment.length&&Object.keys(other.reactants).length===1&&canReact(other,new Set([x.id]),volumes)&&(other.minTemp??0)<=hot&&(other.maxTemp??Infinity)>=room);
+    if(pure){excluded.push({id:x.id,hot,reaction:pure});continue}
+    const cold=new Set(g.inputs.filter(y=>y.id!==x.id).map(y=>y.id));
+    const risks=mixingRisks(r,[g]);
+    // Prepare all the cold ingredients separately, then pour in the complete
+    // hot portion at once. Avoid viable competitors before or at that pour.
+    if(risks.some(v=>v.kind==='input'&&((!v.reaction.equipment.length&&activeAt(v.reaction,room)&&canReact(v.reaction,cold,volumes))||(activeAt(v.reaction,final)&&v.earlier))||v.kind==='product'&&v.unavoidable&&activeAt(v.reaction,final)))continue;
+    candidates.push({id:x.id,amount:x.amount,hot,final});
+   }
+   const last=suggestedLast(r,mixingRisks(r,[g]));
+   candidates.sort((a,b)=>Number(last.includes(b.id))-Number(last.includes(a.id))||a.hot-b.hot||Number(base.has(b.id))-Number(base.has(a.id))||Number(b.id==='Water')-Number(a.id==='Water')||a.id.localeCompare(b.id));
+   return {count:g.count,recommended:candidates[0]||null,excluded};
+  });
+  return {groups};
+ }
  function recommendations(p,target,preferred='',useDispenser=true){
   const step=p.steps.at(-1),out=new Map();
   function add(n,label){if(Number.isInteger(n)&&n>0&&n<=1000000){if(out.has(n))out.set(n,out.get(n)+' / '+label);else out.set(n,label)}}
@@ -182,7 +217,7 @@ function makePlanner(data){
   }
   return [...out].sort((a,b)=>a[0]-b[0]).map(([amount,label])=>({amount,label}));
  }
- return {byProduct,routes,plan,practicalPlan,batchGroups,batchLimits,recommendations,mixingRisks,suggestedLast,machine,base,sourceOptions};
+ return {byProduct,routes,plan,practicalPlan,batchGroups,batchLimits,recommendations,mixingRisks,suggestedLast,heatingAdvice,machine,base,sourceOptions};
 }
 if(typeof module!=='undefined')module.exports=makePlanner;else root.makePlanner=makePlanner;
 })(typeof window!=='undefined'?window:globalThis);
