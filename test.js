@@ -598,6 +598,30 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  assert.equal(pillInput.value,originalPillLabel);
  assert(!pills.get('copyPillLabel').disabled);
  console.log('Passed: copyable pill labels, per-recipe edits, persistence, batch independence, reset and length guard.');
+ assert.equal(pills.state('defaultPillLabel(0)'),'PSN- | Heals 20 Poison | OD 3');
+ assert.equal(pills.state('defaultPillLabel(4)'),'RADS+ | Heals 60 Radiation | OD 2 | DONT MIX');
+ assert.equal(pills.state('pillEffectLabels.length'),pills.state('pillRecipes.length'));
+ const reference=loadLink('#reagent/Singulo/overview');
+ assert(!p.routes('Singulo').length&&!p.sourceOptions('Singulo').length&&!p.base.has('Singulo'));
+ assert(reference.get('content').innerHTML.includes('id="openPlanner"'));
+ reference.ev2.click({target:{closest:()=>({id:'openPlanner',dataset:{}})}});
+ assert.equal(reference.state('mode'),'synthesis');
+ assert(reference.get('content').innerHTML.includes('Save to folder'));
+ reference.ev2.click({target:{closest:()=>({id:'toggleSavePlan',dataset:{}})}});
+ reference.get('saveFolder').value='new';reference.get('saveNewFolder').value='Reagent references';
+ reference.get('savePlanLabel').value='';reference.get('desiredAmount').value='90';reference.get('route').value='';
+ reference.ev2.click({target:{closest:()=>({id:'commitSavedPlan',dataset:{}})}});
+ assert.equal(reference.state('folderById(activeFolder).plans[0].reagent'),'Singulo');
+ reference.ev2.click({target:{closest:()=>({id:'viewSavedPlans',dataset:{}})}});
+ assert(reference.get('content').innerHTML.includes('href="#reagent/Singulo/overview"'));
+ assert(reference.get('content').innerHTML.includes('data-chem="Singulo"'));
+ const refFolder=reference.state('activeFolder'),refId=reference.state('folderById(activeFolder).plans[0].id');
+ reference.ev2.click({target:{closest:()=>({dataset:{chem:'Singulo'},tagName:'A'})},preventDefault(){}});
+ assert.equal(reference.state('mode'),'catalog');assert.equal(reference.state('selected'),'Singulo');
+ const savedRef=loadLink('#saved/'+refFolder+'/'+refId);
+ assert.equal(savedRef.state('mode'),'synthesis');assert.equal(savedRef.state('selected'),'Singulo');
+ assert(loadLink('#saved/medical').get('content').innerHTML.includes('href="#reagent/Dylovene/overview"'));
+ console.log('Passed: spreadsheet labels, saving reagents without synthesis or sourcing, and saved reagent library links.');
  const pyraView=loadLink('#planner/Pyrazine/90//1');
  assert(pyraView.get('plan').innerHTML.includes('8 u'));
  assert(pyraView.get('plan').innerHTML.includes('Extra products'));
@@ -643,13 +667,13 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
 
 })().catch(e=>{console.error(e);process.exitCode=1});
 
-// Verify the actual catalog header renders synthesis only for producible reagents.
+// Verify the catalog permits every reagent to be opened in the planner.
 const heroCtx={D:d,P:p,mode:'catalog',amount:90,recipe:'',useDispenser:true,tab:'overview',esc:String,color:()=>'#000000',plannerHref:()=>'#planner',catalogHref:()=>'#reagent',R:d.reagents};
 vm.createContext(heroCtx);
 const heroApp=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
 vm.runInContext(heroApp.slice(heroApp.indexOf('function hero(r){'),heroApp.indexOf('function locationsFor(s){')),heroCtx);
-for(const r of Object.values(d.reagents))assert.equal(vm.runInContext('hero(R['+JSON.stringify(r.id)+'])',heroCtx).includes('id="openPlanner"'),p.routes(r.id).length>0,r.id);
+for(const r of Object.values(d.reagents))assert.equal(vm.runInContext('hero(R['+JSON.stringify(r.id)+'])',heroCtx).includes('id="openPlanner"'),true,r.id);
 assert(vm.runInContext('hero(R.Diphenhydramine)',heroCtx).includes('id="openPlanner"'));
-assert(!vm.runInContext('hero(R.Silicon)',heroCtx).includes('id="openPlanner"'));
-assert(!vm.runInContext('hero(R.Toxin)',heroCtx).includes('id="openPlanner"'));
-console.log('Passed: synthesis button visibility for every reagent.');
+assert(vm.runInContext('hero(R.Silicon)',heroCtx).includes('id="openPlanner"'));
+assert(vm.runInContext('hero(R.Toxin)',heroCtx).includes('id="openPlanner"'));
+console.log('Passed: planner button visibility for every reagent.');

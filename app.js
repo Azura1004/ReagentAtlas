@@ -274,7 +274,8 @@ function savedView(){
  const folders=savedFolders.map(x=>'<a data-atlas-nav href="'+esc(savedHref(x.id))+'" class="saved-folder '+(x.id===activeFolder?'selected':'')+'" data-folder="'+esc(x.id)+'"><span class="folder-icon" aria-hidden="true">▰</span><span>'+esc(x.name)+'</span><span class="folder-count">'+x.plans.length+'</span></a>').join('');
  const plans=f?.plans.map((p,i)=>{
   const exists=Boolean(R[p.reagent]),stale=exists&&restoreRoute(p)===null;
-  return '<article class="saved-plan '+(lastOpened?.folder===f.id&&lastOpened?.id===p.id?'last-opened':'')+'" id="saved-row-'+esc(p.id)+'" data-saved-row="'+esc(p.id)+'" data-row-folder="'+esc(f.id)+'"><div class="plan-order"><button class="drag-handle" id="drag-'+esc(p.id)+'" draggable="true" data-drag-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'" aria-label="Reorder '+esc(p.label||displayName(p.reagent))+'; drag or use up and down arrows" title="Drag to reorder · Up/Down keys">⋮⋮</button><span class="order-index">'+(i+1)+'</span></div><div class="saved-plan-info"><div class="saved-plan-title">'+dot(p.reagent)+'<strong>'+esc(p.label||displayName(p.reagent))+'</strong></div><div class="muted">'+(p.label?esc(displayName(p.reagent))+' · ':'')+fmt(p.amount)+' u · '+esc(p.route.label)+' · '+(p.dispenser?'Dispenser allowed':'No dispenser')+'</div>'+(!exists||stale?'<div class="conditions">'+(!exists?'Reagent missing from current data':'Saved route unavailable; review before using')+'</div>':'')+'</div><div class="saved-plan-actions">'+(exists?navLink(savedHref(f.id,p.id),'data-open-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'" class="small-btn primary"','Open planner'):'<button class="small-btn primary" disabled>Open planner</button>')+'<button class="small-btn" data-remove-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'">Remove</button></div></article>';
+  const reagentLink=html=>exists?navLink(catalogHref(p.reagent),'class="link saved-reagent-link" data-chem="'+esc(p.reagent)+'"',html):html;
+  return '<article class="saved-plan '+(lastOpened?.folder===f.id&&lastOpened?.id===p.id?'last-opened':'')+'" id="saved-row-'+esc(p.id)+'" data-saved-row="'+esc(p.id)+'" data-row-folder="'+esc(f.id)+'"><div class="plan-order"><button class="drag-handle" id="drag-'+esc(p.id)+'" draggable="true" data-drag-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'" aria-label="Reorder '+esc(p.label||displayName(p.reagent))+'; drag or use up and down arrows" title="Drag to reorder · Up/Down keys">⋮⋮</button><span class="order-index">'+(i+1)+'</span></div><div class="saved-plan-info"><div class="saved-plan-title">'+dot(p.reagent)+reagentLink('<strong>'+esc(p.label||displayName(p.reagent))+'</strong>')+'</div><div class="muted">'+(p.label?reagentLink(esc(displayName(p.reagent)))+' · ':'')+fmt(p.amount)+' u · '+esc(p.route.label)+' · '+(p.dispenser?'Dispenser allowed':'No dispenser')+'</div>'+(!exists||stale?'<div class="conditions">'+(!exists?'Reagent missing from current data':'Saved route unavailable; review before using')+'</div>':'')+'</div><div class="saved-plan-actions">'+(exists?navLink(savedHref(f.id,p.id),'data-open-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'" class="small-btn primary"','Open planner'):'<button class="small-btn primary" disabled>Open planner</button>')+'<button class="small-btn" data-remove-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'">Remove</button></div></article>';
  }).join('')||'<div class="empty">No plans in this folder yet. Open a reagent in the synthesis planner and choose Save to folder.</div>';
  return '<div class="saved-heading"><div><h1>Saved plans</h1><p class="muted">Organize your chemistry loadouts and reopen them with the same planner settings.</p></div><div class="saved-plan-actions"><button class="small-btn" id="exportSaved">Export backup</button><label class="small-btn import-button" for="importSaved">Import backup</label><input type="file" accept=".json,application/json" id="importSaved" class="visually-hidden"></div></div>'+
  (savedNotice?'<div class="save-notice" role="status">'+esc(savedNotice)+'</div>':'')+(storageWarning?'<div class="conditions">'+esc(storageWarning)+'</div>':'')+
@@ -516,7 +517,7 @@ function itemRecipeCard(r){
  return '<article class="card"><div class="head"><h3>'+esc(r.output.name)+'</h3><span class="chip">'+esc(r.kind)+(r.time?' · '+fmt(r.time)+' s':'')+'</span></div><div class="recipe"><div><div class="eyebrow">'+(r.construction?'Required reagent':r.requirement?'Required reagent in food':'Reagents')+'</div>'+Object.entries(r.reagents).map(([id,n])=>r.requirement?reqRow(id,n):row(id,n)).join('')+(r.inputs.length?'<div class="eyebrow">Other ingredients</div>'+r.inputs.map(itemRow).join(''):'')+'</div><div class="arrow">→</div><div><div class="eyebrow">'+(r.construction?'Construction graph':'Result')+'</div>'+(r.construction?'<div class="row"><span class="name">'+esc(r.output.name)+'</span></div>':itemRow(r.output))+'</div></div>'+((r.conditions||[]).length?'<div class="muted">'+r.conditions.map(esc).join('<br>')+'</div>':'')+(r.secret?'<p class="muted">Secret recipe</p>':'')+'<details><summary>Game source</summary><div class="source-line">'+esc(r.source)+' · '+esc(r.id)+'</div></details></article>';
 }
 function hero(r){
- return '<div class="eyebrow">'+esc(r.group)+' / '+esc(r.id)+'</div><div class="hero"><div class="swatch" style="background:'+color(r.id)+'"></div><div><h1>'+esc(r.name)+'</h1><p>'+esc(r.description||'No localized description available.')+'</p></div></div><div class="meta">'+(r.physical?'<span class="chip">'+esc(r.physical)+'</span>':'')+'<span class="chip">'+esc(color(r.id))+'</span>'+(D.dispenser.includes(r.id)?'<span class="chip">Chem dispenser</span>':'')+(mode==='catalog'?(P.routes(r.id).length?'<a data-atlas-nav href="'+esc(plannerHref(r.id,amount,recipe,useDispenser))+'" class="primary spacer" id="openPlanner">Plan synthesis →</a>':''):'<a data-atlas-nav href="'+esc(catalogHref(r.id,tab))+'" class="spacer" id="openCatalog">View reagent</a>')+'</div>';
+ return '<div class="eyebrow">'+esc(r.group)+' / '+esc(r.id)+'</div><div class="hero"><div class="swatch" style="background:'+color(r.id)+'"></div><div><h1>'+esc(r.name)+'</h1><p>'+esc(r.description||'No localized description available.')+'</p></div></div><div class="meta">'+(r.physical?'<span class="chip">'+esc(r.physical)+'</span>':'')+'<span class="chip">'+esc(color(r.id))+'</span>'+(D.dispenser.includes(r.id)?'<span class="chip">Chem dispenser</span>':'')+(mode==='catalog'?('<a data-atlas-nav href="'+esc(plannerHref(r.id,amount,recipe,useDispenser))+'" class="primary spacer" id="openPlanner">'+(P.routes(r.id).length?'Plan synthesis →':'Open planner →')+'</a>'):'<a data-atlas-nav href="'+esc(catalogHref(r.id,tab))+'" class="spacer" id="openCatalog">View reagent</a>')+'</div>';
 }
 function locationsFor(s){
  const routes=D.locations?.[s.entity]||[];
@@ -722,18 +723,36 @@ try{
  if(stored && typeof stored==='object' && !Array.isArray(stored))for(const [key,value] of Object.entries(stored))if(typeof value==='string')pillLabels[key]=value;
 }catch(e){}
 function pillLabelKey(){return pillRecipes[pillRecipeIndex][0]}
-function defaultPillLabel(index=pillRecipeIndex){
- const [title,ingredients]=pillRecipes[index];
- const code=title.split(' / ')[0];
- const parts=alphabeticalEntries(ingredients).map(([id,n])=>fmt(n)+'u '+displayName(id));
- const full=[code,...parts].join(' | ');
- if(full.length<=LABEL_LIMIT)return full;
- return [code,...alphabeticalEntries(ingredients).map(([id,n])=>fmt(n)+'u '+(labelNames[id]||displayName(id)))].join('|');
-}
+// Effect labels from the Pill Med worksheet; these are reference estimates, not a runtime simulation.
+const pillEffectLabels=[
+ 'PSN- | Heals 20 Poison | OD 3',
+ 'PSN | Heals 40 Poison | OD 5',
+ 'PSN+ | Heals 60 Poison',
+ 'RADS- | Heals 20 Radiation | OD 4',
+ 'RADS+ | Heals 60 Radiation | OD 2 | DONT MIX',
+ 'RAD IMMUNITY | 38 seconds | OD 2',
+ 'BRT | Heals 18.6 Brute | OD 2 | DONT MIX',
+ 'BLNT | Heals 42 Blunt | OD 3 | DONT MIX',
+ 'SLSH | Heals 42 Slash | OD 4 | DONT MIX',
+ 'PRC | Heals 42 Pierce | OD 4 | DONT MIX',
+ 'BLD+ | Heals 30 Bloodloss, 50% Blood | OD 6',
+ 'BRN- | Heals 21 Burn | OD 2',
+ 'HEAT+ | Heals 60 Heat | OD 3',
+ 'SHOCK+ | Heals 60 Shock | OD 2',
+ 'COLD+ | Heals 60 Cold',
+ 'CAUST | Heals 42 Caustic | OD 4',
+ 'EYE | Heals Eye Damage',
+ 'METH | Makes you go fast! | OD 3',
+ 'DEATH | Kills you | OD 1',
+ 'DEATH | Immolates you | OD 1',
+ 'DEATH | Cleans your insides | OD 1',
+ 'DEATH | Gives you Cancer | OD 1',
+];
+function defaultPillLabel(index=pillRecipeIndex){return pillEffectLabels[index]}
 function effectivePillLabel(){return Object.hasOwn(pillLabels,pillLabelKey())?pillLabels[pillLabelKey()]:defaultPillLabel()}
 function pillLabelControl(){
  const value=effectivePillLabel(),len=value.length;
- return '<div class="card planner-label"><div class="label-title"><h2>Pill label</h2></div><div class="label-copy"><input id="pillLabel" aria-label="Pill label (editable)" type="text" value="'+esc(value)+'" spellcheck="false" autocomplete="off"><button class="primary" id="copyPillLabel" '+(!len||len>LABEL_LIMIT?'disabled':'')+'>Copy label</button></div><div class="label-feedback"><span id="pillLabel-count" class="'+(len>LABEL_LIMIT?'red':'muted')+'">'+len+'/'+LABEL_LIMIT+(len>LABEL_LIMIT?' - shorten before copying':'')+'</span><span id="pillLabel-status" role="status" class="green"></span></div><div class="label-custom-footer"><span class="muted">Quantities are per pill, not per batch.</span><button class="link" id="resetPillLabel" '+(Object.hasOwn(pillLabels,pillLabelKey())?'':'hidden')+'>Restore generated label</button></div></div>';
+ return '<div class="card planner-label"><div class="label-title"><h2>Pill label</h2></div><div class="label-copy"><input id="pillLabel" aria-label="Pill label (editable)" type="text" value="'+esc(value)+'" spellcheck="false" autocomplete="off"><button class="primary" id="copyPillLabel" '+(!len||len>LABEL_LIMIT?'disabled':'')+'>Copy label</button></div><div class="label-feedback"><span id="pillLabel-count" class="'+(len>LABEL_LIMIT?'red':'muted')+'">'+len+'/'+LABEL_LIMIT+(len>LABEL_LIMIT?' - shorten before copying':'')+'</span><span id="pillLabel-status" role="status" class="green"></span></div><div class="label-custom-footer"><span class="muted">Spreadsheet effect estimates per pill; OD is the sheet&#39;s pill count. Check current reagent data for changes.</span><button class="link" id="resetPillLabel" '+(Object.hasOwn(pillLabels,pillLabelKey())?'':'hidden')+'>Restore generated label</button></div></div>';
 }
 function savePillLabels(){try{window.localStorage.setItem(PILL_LABEL_KEY,JSON.stringify(pillLabels));return true}catch(e){return false}}
 function updatePillLabel(){
