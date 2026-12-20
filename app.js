@@ -715,6 +715,40 @@ const pillRecipes = [
 let pillRecipeIndex = 0;
 let pillCount = 6;
 let pillBatchLimit = 6;
+const PILL_LABEL_KEY='reagent-atlas.pill-labels.v1';
+let pillLabels=Object.create(null);
+try{
+ const stored=JSON.parse(window.localStorage.getItem(PILL_LABEL_KEY)||'null');
+ if(stored && typeof stored==='object' && !Array.isArray(stored))for(const [key,value] of Object.entries(stored))if(typeof value==='string')pillLabels[key]=value;
+}catch(e){}
+function pillLabelKey(){return pillRecipes[pillRecipeIndex][0]}
+function defaultPillLabel(index=pillRecipeIndex){
+ const [title,ingredients]=pillRecipes[index];
+ const code=title.split(' / ')[0];
+ const parts=alphabeticalEntries(ingredients).map(([id,n])=>fmt(n)+'u '+displayName(id));
+ const full=[code,...parts].join(' | ');
+ if(full.length<=LABEL_LIMIT)return full;
+ return [code,...alphabeticalEntries(ingredients).map(([id,n])=>fmt(n)+'u '+(labelNames[id]||displayName(id)))].join('|');
+}
+function effectivePillLabel(){return Object.hasOwn(pillLabels,pillLabelKey())?pillLabels[pillLabelKey()]:defaultPillLabel()}
+function pillLabelControl(){
+ const value=effectivePillLabel(),len=value.length;
+ return '<div class="card planner-label"><div class="label-title"><h2>Pill label</h2></div><div class="label-copy"><input id="pillLabel" aria-label="Pill label (editable)" type="text" value="'+esc(value)+'" spellcheck="false" autocomplete="off"><button class="primary" id="copyPillLabel" '+(!len||len>LABEL_LIMIT?'disabled':'')+'>Copy label</button></div><div class="label-feedback"><span id="pillLabel-count" class="'+(len>LABEL_LIMIT?'red':'muted')+'">'+len+'/'+LABEL_LIMIT+(len>LABEL_LIMIT?' - shorten before copying':'')+'</span><span id="pillLabel-status" role="status" class="green"></span></div><div class="label-custom-footer"><span class="muted">Quantities are per pill, not per batch.</span><button class="link" id="resetPillLabel" '+(Object.hasOwn(pillLabels,pillLabelKey())?'':'hidden')+'>Restore generated label</button></div></div>';
+}
+function savePillLabels(){try{window.localStorage.setItem(PILL_LABEL_KEY,JSON.stringify(pillLabels));return true}catch(e){return false}}
+function updatePillLabel(){
+ const input=$('pillLabel'),len=input.value.length,count=$('pillLabel-count');
+ count.textContent=len+'/'+LABEL_LIMIT+(len>LABEL_LIMIT?' - shorten before copying':'');
+ count.classList.toggle('red',len>LABEL_LIMIT);count.classList.toggle('muted',len<=LABEL_LIMIT);
+ $('copyPillLabel').disabled=!len||len>LABEL_LIMIT;
+ $('resetPillLabel').hidden=!Object.hasOwn(pillLabels,pillLabelKey());
+ $('pillLabel-status').textContent='';
+}
+function restorePillLabel(){
+ delete pillLabels[pillLabelKey()];const saved=savePillLabels();
+ $('pillLabel').value=defaultPillLabel();updatePillLabel();
+ if(!saved)$('pillLabel-status').textContent='Could not save reset to browser';
+}
 
 function pillResults() {
  const [, ingredients, separate] = pillRecipes[pillRecipeIndex];
@@ -744,7 +778,7 @@ function pillsView() {
   '<p><label for="pillSource">Batch source</label> <select id="pillSource"' + (separate ? ' disabled' : '') +
   '><option value="6"' + (!separate && pillBatchLimit === 6 ? ' selected' : '') + '>120u large beaker (6 pills)</option>' +
   '<option value="10"' + (separate || pillBatchLimit === 10 ? ' selected' : '') + '>ChemMaster buffer (10 pills per canister)</option></select></p></div>' +
-  '<div id="pillResults" class="card" aria-live="polite">' + pillResults() + '</div>';
+  pillLabelControl() + '<div id="pillResults" class="card" aria-live="polite">' + pillResults() + '</div>';
 }
 
 function showPills() {
@@ -756,6 +790,11 @@ function showPills() {
 }
 
 function handlePillInput(event) {
+ if(event.target.id==='pillLabel'){
+  pillLabels[pillLabelKey()]=event.target.value;const saved=savePillLabels();updatePillLabel();
+  if(!saved)$('pillLabel-status').textContent='Custom label not saved to browser';
+  return true;
+ }
  if(event.target.id !== 'pillCount') return false;
  const count = event.target.valueAsNumber;
  if(!Number.isInteger(count) || count < 1 || count > 10000) {
@@ -816,7 +855,9 @@ function restoreMedicationLabel(id){
  if(!customLabelStorageOK){const status=$('label-'+id+'-status');if(status)status.textContent='Could not save reset to browser'}
 }
 async function copyMedicationLabel(id){
- const input=$('label-'+id),status=$('label-'+id+'-status');
+ return copyLabelField($('label-'+id),$('label-'+id+'-status'));
+}
+async function copyLabelField(input,status){
  if(!input||!input.value||input.value.length>LABEL_LIMIT)return;
  const value=input.value;
  try{if(!navigator.clipboard?.writeText)throw Error();await navigator.clipboard.writeText(value);status.textContent='Copied!';return}catch(e){}
@@ -883,7 +924,7 @@ function render(){
 }
 // Dismiss the return cue before navigation handlers can change the current view.
 document.addEventListener('pointerdown',()=>{if(mode==='saved')clearLastOpenedHighlight()},true);
-document.addEventListener('click',e=>{if(mode==='saved')clearLastOpenedHighlight();const b=e.target.closest('button,a[data-atlas-nav]');if(!b)return;if(b.tagName==='A'){if(nativeNav(e))return;e.preventDefault()};if(b.dataset.targetAmount){amount=Number(b.dataset.targetAmount);$('desiredAmount').value=amount;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser);return}if(b.dataset.copyLabel){copyMedicationLabel(b.dataset.copyLabel);return}if(b.dataset.resetCustomLabel){restoreMedicationLabel(b.dataset.resetCustomLabel);return}if(b.id==='openLabels'){showLabels();return}if(b.id==='resetLabels'){labelPrefs={...LABEL_DEFAULT};refreshLabelSettings(true);return}if(handleSavedClick(b))return;if(b.dataset.select){switchChem(b.dataset.select);return}if(b.dataset.chem){const from=mode==='catalog'?tab:'overview';mode='catalog';switchChem(b.dataset.chem,from);return}if(b.dataset.tab){tab=b.dataset.tab;render();updateViewLocation();return}if(b.dataset.sourceRoute){recipe=b.dataset.sourceRoute;openedPlan=null;mode='synthesis';render();updateViewLocation();return}if(b.id==='openPlanner'){mode='synthesis';render();updateViewLocation()}if(b.id==='openCatalog'){mode='catalog';openedPlan=null;render();updateViewLocation()}if(b.id==='calculate'){amount=readTargetAmount();recipe=$('route').value;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser)}});
+document.addEventListener('click',e=>{if(mode==='saved')clearLastOpenedHighlight();const b=e.target.closest('button,a[data-atlas-nav]');if(!b)return;if(b.tagName==='A'){if(nativeNav(e))return;e.preventDefault()};if(b.dataset.targetAmount){amount=Number(b.dataset.targetAmount);$('desiredAmount').value=amount;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser);return}if(b.id==='copyPillLabel')return copyLabelField($('pillLabel'),$('pillLabel-status'));if(b.id==='resetPillLabel'){restorePillLabel();return}if(b.dataset.copyLabel){copyMedicationLabel(b.dataset.copyLabel);return}if(b.dataset.resetCustomLabel){restoreMedicationLabel(b.dataset.resetCustomLabel);return}if(b.id==='openLabels'){showLabels();return}if(b.id==='resetLabels'){labelPrefs={...LABEL_DEFAULT};refreshLabelSettings(true);return}if(handleSavedClick(b))return;if(b.dataset.select){switchChem(b.dataset.select);return}if(b.dataset.chem){const from=mode==='catalog'?tab:'overview';mode='catalog';switchChem(b.dataset.chem,from);return}if(b.dataset.tab){tab=b.dataset.tab;render();updateViewLocation();return}if(b.dataset.sourceRoute){recipe=b.dataset.sourceRoute;openedPlan=null;mode='synthesis';render();updateViewLocation();return}if(b.id==='openPlanner'){mode='synthesis';render();updateViewLocation()}if(b.id==='openCatalog'){mode='catalog';openedPlan=null;render();updateViewLocation()}if(b.id==='calculate'){amount=readTargetAmount();recipe=$('route').value;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser)}});
 document.addEventListener('input',e=>{if(handlePillInput(e))return;if(e.target.id==='labelSearch'){labelQuery=e.target.value;$('labelRows').innerHTML=labelRows()}else if(e.target.dataset?.labelText)editMedicationLabel(e.target.dataset.labelText,e.target.value)});
 document.addEventListener('change',e=>{if(handlePillChange(e))return;const k=e.target.dataset?.labelOption;if(k&&Object.hasOwn(LABEL_DEFAULT,k)){const v=typeof LABEL_DEFAULT[k]==='boolean'?e.target.checked:typeof LABEL_DEFAULT[k]==='number'?Number(e.target.value):e.target.value;if(k==='dose'&&(!(v>0)||v>1000)){e.target.value=labelPrefs.dose;return}labelPrefs[k]=v;refreshLabelSettings();return}if(e.target.id==='importSaved'){importSaved(e.target.files?.[0]);return}if(e.target.id==='saveFolder'){$('newFolderControl').hidden=e.target.value!=='new';return}if(e.target.id==='batchVessel'){if(Object.hasOwn(P.machine.containers,e.target.value)){batchVessel=e.target.value;try{window.localStorage.setItem(BATCH_VESSEL_KEY,batchVessel)}catch(err){}drawPlan()}return}if(e.target.id==='dispenserToggle'){useDispenser=e.target.checked;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser);return}if(e.target.id==='route'||e.target.id==='desiredAmount'){amount=readTargetAmount();recipe=$('route').value;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser)}});
 window.addEventListener('storage',e=>{
