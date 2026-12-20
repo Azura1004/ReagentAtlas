@@ -550,6 +550,15 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  assert(pyraView.get('plan').innerHTML.includes('8 u'));
  assert(pyraView.get('plan').innerHTML.includes('Extra products'));
  assert(pyraView.get('batchRecommendations').innerHTML.includes('108 u'));
+ // Alphabetical presentation must not rearrange the dependency-ordered steps.
+ const pyraHtml=pyraView.get('plan').innerHTML;
+ const obtained=pyraHtml.split('How to obtain</h2>')[1].split('</div><h2')[0].split('Extra products</h2>')[0];
+ assert.deepEqual([...obtained.matchAll(/data-acquisition="([^"]+)"/g)].map(m=>m[1]),['Carbon','Copper','Iron','Oxygen','Phosphorus','Plasma','Silicon']);
+ const pyraSteps=pyraHtml.split('<article class="card step">').slice(1);
+ assert.deepEqual(pyraSteps.map(s=>s.match(/<h3 style="margin:0">([^<]+)<\/h3>/)[1]),['Fersilicite','Leporazine','Kelotane','Dermaline','Pyrazine']);
+ const pyraInputs=pyraSteps.at(-1).split('<div class="arrow">')[0];
+ assert.deepEqual([...pyraInputs.matchAll(/data-chem="([^"]+)"/g)].map(m=>m[1]),['Carbon','Dermaline','Leporazine']);
+ console.log('Passed: alphabetical acquisition and ingredient lists, with dependency-ordered preparation steps.');
  const dipView=loadLink('#planner/Diphenhydramine/300//1');
  assert(dipView.get('plan').innerHTML.includes('3 batches'));
  assert(dipView.get('plan').innerHTML.includes('120 u per batch'));
