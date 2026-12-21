@@ -872,12 +872,16 @@ function pillResults(){
  const warning=risks.length?'<p class="conditions">Potential competing reaction: '+risks.slice(0,5).map(r=>esc(title(r.id))).join(', ')+'. Check reaction conditions; storing separately does not prevent reactions after ingestion.</p>':'';
  const header='<h2>Batch plan</h2><p><strong>'+pillCount+' pills at '+fmt(dosage)+'u each</strong> &middot; '+fmt(pillCount*dosage)+'u dispensed</p>';
  const amounts=n=>alphabeticalEntries(ingredients).map(([id,quantity])=>esc(name(id))+' <strong>'+fmt(quantity*n)+'u</strong>').join(', ');
+ const totals=(prepared=null)=>{
+  const n=prepared??pillCount,extra=n-pillCount;
+  return '<section id="pillReagentTotals"><h3>'+(prepared===null?'Total in requested pills':'Total reagents to prepare')+' ('+fmt(n*dosage)+'u)</h3>'+alphabeticalEntries(ingredients).map(([id,quantity])=>row(id,Math.round(quantity*n*100)/100)).join('')+(extra>0?'<p class="muted">Includes '+fmt(extra*dosage)+'u extra to keep ingredient transfers in whole units.</p>':'')+'</section>';
+ };
  const note=separate?'<p><strong>Keep ingredients separate.</strong> Transfer ingredients individually into the ChemMaster buffer and print from there.</p>':'';
  const footer='<p class="muted">Use an empty pill canister for each batch. Set ChemMaster dosage to '+fmt(dosage)+'u and enter the count shown above.</p>';
  if(multiple>limit){
-  if(!buffer)return header+'<p class="conditions">A whole-unit preparation requires at least '+multiple+' pills\' worth of ingredients. Select the ChemMaster buffer or change the recipe.</p>'+warning;
+  if(!buffer)return header+'<p class="conditions">A whole-unit preparation requires at least '+multiple+' pills\' worth of ingredients. Select the ChemMaster buffer or change the recipe.</p>'+warning+totals();
   const prepared=Math.ceil(pillCount/multiple)*multiple,full=Math.floor(pillCount/limit),rest=pillCount%limit;
-  return header+'<p>Prepare '+amounts(prepared)+'. Print '+[full?full+' × '+limit+' pills':'',rest?rest+' pills':''].filter(Boolean).join(' and ')+'.'+(prepared>pillCount?' Save the remaining '+fmt((prepared-pillCount)*dosage)+'u.':'')+'</p>'+note+warning+footer;
+  return header+'<p>Prepare '+amounts(prepared)+'. Print '+[full?full+' × '+limit+' pills':'',rest?rest+' pills':''].filter(Boolean).join(' and ')+'.'+(prepared>pillCount?' Save the remaining '+fmt((prepared-pillCount)*dosage)+'u.':'')+'</p>'+note+warning+footer+totals(prepared);
  }
  const batch=Math.floor(limit/multiple)*multiple;
  const groups=[[Math.floor(pillCount/batch),batch],[1,pillCount%batch]];
@@ -885,7 +889,8 @@ function pillResults(){
   const prepared=Math.ceil(count/multiple)*multiple;
   return '<li><strong>'+copies+' × '+count+' pills</strong>. Prepare '+amounts(prepared)+'.'+(prepared>count?' Print only '+count+' pills and save the remaining '+fmt((prepared-count)*dosage)+'u. The extra portion keeps transfers in whole units.':'')+'</li>';
  }).join('');
- return header+'<ul>'+list+'</ul>'+note+warning+footer;
+ const preparedTotal=groups.reduce((sum,[copies,count])=>sum+copies*Math.ceil(count/multiple)*multiple,0);
+ return header+'<ul>'+list+'</ul>'+note+warning+footer+totals(preparedTotal);
 }
 function pillReagentMatches(){
  const q=(pillEditor.search||'').trim().toLowerCase();

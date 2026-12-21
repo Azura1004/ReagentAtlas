@@ -663,14 +663,25 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  pills.ev2.input({target:{id:'pillCount',valueAsNumber:13}});
  assert(pills.get('pillResults').innerHTML.includes('2 \u00d7 6 pills'));
  assert(pills.get('pillResults').innerHTML.includes('1 \u00d7 1 pills'));
+ const pillTotals=()=>pills.state('pillResults()').split('id="pillReagentTotals"')[1];
+ assert.match(pillTotals(),/Total reagents to prepare \(260u\)/);
+ assert.match(pillTotals(),/dylovene<\/a>.*?130 u/i);
+ assert.match(pillTotals(),/water<\/a>.*?130 u/i);
  pills.ev2.change({target:{id:'pillSource',value:'10'}});
  assert(pills.get('content').innerHTML.includes('1 \u00d7 10 pills'));
  assert(pills.get('content').innerHTML.includes('1 \u00d7 3 pills'));
+ assert.match(pillTotals(),/Total reagents to prepare \(260u\)/);
  pills.ev2.change({target:{id:'pillRecipe',value:'4'}});
  assert(pills.get('content').innerHTML.includes('id="pillSource" disabled'));
  assert(pills.get('content').innerHTML.includes('Keep ingredients separate.'));
  pills.ev2.change({target:{id:'pillRecipe',value:'13'}});
  assert(pills.get('content').innerHTML.includes('remaining 20u'));
+ assert.match(pillTotals(),/Total reagents to prepare \(280u\)/);
+ assert.match(pillTotals(),/insuzine<\/a>.*?105 u/i);
+ assert.match(pillTotals(),/water<\/a>.*?175 u/i);
+ assert.match(pillTotals(),/Includes 20u extra/);
+ // Fractions requiring more than a canister's worth use a separate buffer plan.
+ assert.match(pills.state('(()=>{const old=pillRecipes[pillRecipeIndex][1];try{pillRecipes[pillRecipeIndex][1]={Water:10.01,Dylovene:9.99};return pillResults()}finally{pillRecipes[pillRecipeIndex][1]=old}})()'),/Total reagents to prepare \(2,000u\)/);
  pills.ev2.input({target:{id:'pillCount',valueAsNumber:0}});
  assert(pills.get('pillResults').textContent.includes('Enter a whole number'));
  pills.get('catalogTab').onclick({preventDefault(){}});
