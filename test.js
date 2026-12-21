@@ -463,7 +463,7 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  assert(el('content').innerHTML.includes('<strong>Dylovene</strong>'));
  assert.equal(nstate('folderById("medical").plans[0].label'),'');
  const totals=JSON.parse(nstate('JSON.stringify(folderTotals(folderById("medical")))'));
- assert.deepEqual(totals.made,{Fersilicite:10,Leporazine:20,Kelotane:8,Dermaline:21,Pyrazine:60,Dylovene:90,Inaprovaline:60,Bicaridine:120});
+ assert.deepEqual(totals.made,{Pyrazine:60,Dylovene:90,Bicaridine:120});
  assert.equal(totals.needed.Carbon,104);
  assert.equal(totals.needed.Silicon,39);
  assert.equal(totals.needed.Oxygen,27);
@@ -495,7 +495,7 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  console.log('Passed: folder catalyst reuse, direct plasma amounts, synthesized catalyst reuse and intermediate outputs.');
  assert.deepEqual(totals.direct,{});
  assert(el('content').innerHTML.includes('id="folderSummary"'));
- assert.match(el('content').innerHTML,/Total made <span class="muted">\(389 u\)/);
+ assert.match(el('content').innerHTML,/Total made <span class="muted">\(270 u\)/);
  assert.match(el('content').innerHTML,/Total starting reagents needed/);
  const special=JSON.parse(nstate('JSON.stringify(folderTotals({plans:[{reagent:"Pyrazine",amount:91,route:{kind:"auto"},dispenser:true},{reagent:"Water",amount:10,route:{kind:"auto"},dispenser:true},{reagent:"MissingReagent",amount:5,route:{kind:"auto"},dispenser:true},{reagent:"Dylovene",amount:3,route:{kind:"reaction",id:"OldRoute"},dispenser:true}]}))'));
  assert.equal(special.made.Pyrazine,93);
@@ -505,10 +505,12 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  const grossDylo=JSON.parse(nstate('JSON.stringify(folderTotals({plans:[{reagent:"Dylovene",amount:240,route:{kind:"auto"},dispenser:true},{reagent:"Arithrazine",amount:90,route:{kind:"auto"},dispenser:true}]}))'));
  assert.equal(grossDylo.intermediate.Dylovene,24);
  assert.equal(grossDylo.made.Dylovene,264);
+ assert.deepEqual(grossDylo.made,{Dylovene:264,Arithrazine:90});
+ assert.equal(grossDylo.intermediate.Hyronalin,46);
  const grossByproducts=JSON.parse(nstate('JSON.stringify(folderTotals({plans:[{reagent:"Ambuzol",amount:40,route:{kind:"auto"},dispenser:true}]}))'));
- assert.equal(grossByproducts.made.Protein,5);
- assert.equal(grossByproducts.made.Mold,5);
- console.log('Passed: gross synthesis production includes intermediate and final quantities, by-products, and excludes direct acquisitions.');
+ assert.deepEqual(grossByproducts.made,{Ambuzol:40});
+ assert.equal(grossByproducts.intermediate.Romerodone,10);
+ console.log('Passed: gross synthesis production is restricted to saved targets, including quantities made in intermediate steps.');
  assert.equal(special.notices.length,2);
  assert.deepEqual(JSON.parse(nstate('JSON.stringify(folderTotals(folderById("other")))')).needed,{});
  console.log('Passed: selected folder reagent totals, shared starting inputs, rounded output, direct acquisition, missing routes and empty folders.');
