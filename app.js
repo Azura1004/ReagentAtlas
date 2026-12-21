@@ -582,7 +582,7 @@ function catalog(r){
   const categories=[...new Set(sources.map(sourceGroup))];
   const cards=categories.map(method=>'<section class="section"><h2>'+esc(method)+'</h2><div class="card source-card">'+sources.filter(x=>sourceGroup(x)===method).map(x=>{
    const i=options.indexOf(x);
-   const detail=x.method==='Gas condenser'?x.ratio+' u per mole':x.plant?fmt(x.min)+'–'+fmt(x.max)+' u depending on potency · '+fmt(x.amount)+' u at default potency '+x.potency:x.method.startsWith('Bloodstream')?fmt(x.amount)+' u reference volume':fmt(x.amount)+' u'+(x.perUnit?' per stack unit':' per item');
+   const detail=x.method==='Gas condenser'?x.ratio+' u per mole':x.plant?fmt(x.min)+'–'+fmt(x.max)+' u depending on potency · '+fmt(x.amount)+' u at default potency '+x.potency:x.method.startsWith('Bloodstream')?(x.variableVolume?'Variable volume':fmt(x.amount)+' u reference volume'):fmt(x.amount)+' u'+(x.perUnit?' per stack unit':' per item');
    return '<div class="source-row"><div><strong>'+esc(x.name)+'</strong><div class="muted">'+esc(detail)+' · '+esc(x.method)+'</div>'+locationsFor(x)+(x.mixture&&Object.keys(x.mixture).length>1?'<details><summary>Full mixture</summary>'+Object.entries(x.mixture).map(([k,v])=>row(k,v)).join('')+'</details>':'')+'<details><summary>Prototype</summary><div class="source-line">'+esc(x.entity)+' · '+esc(x.source||'')+'</div></details></div>'+(i>=0?navLink(plannerHref(r.id,amount,'source:'+i,useDispenser),'class="small-btn" data-source-route="source:'+i+'"','Plan'):'')+'</div>';
   }).join('')+'</div></section>').join('');
   let supply=(D.dispenser.includes(r.id)||r.id==='Water')?'<section class="section"><h2>Direct supply</h2><div class="card source-row"><strong>'+ (r.id==='Water'?'Water supply':'Chemical dispenser')+'</strong><a data-atlas-nav href="'+esc(plannerHref(r.id,amount,'dispenser',useDispenser))+'" class="small-btn" data-source-route="dispenser">Plan</a></div></section>':'';
@@ -1076,7 +1076,7 @@ function acquisitionCard(a){
  let qty='';
  if(s.method==='Gas condenser')qty='Condense approximately '+fmt(a.amount/s.ratio)+' mol of '+s.name+' at '+s.ratio+' u/mol.';
  else if(s.method==='Chemical dispenser'||s.method==='Water supply')qty='Obtain '+fmt(a.amount)+' u directly.';
- else if(s.method.startsWith('Bloodstream'))qty='Collect '+fmt(a.amount)+' u; reference volume is not guaranteed collectible.';
+ else if(s.method.startsWith('Bloodstream'))qty='Collect '+fmt(a.amount)+' u'+(s.variableVolume?' from an available zombified humanoid; actual volume varies.':'; reference volume is not guaranteed collectible.');
  else if(s.method==='External')qty='Obtain '+fmt(a.amount)+' u from an available source.';
  else if(s.amount>0){
  const count=Math.ceil(a.amount/s.amount-1e-9);

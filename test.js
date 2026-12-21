@@ -125,6 +125,22 @@ const ammoniaGas=p.sourceOptions('Ammonia').findIndex(s=>s.method==='Gas condens
 assert(ammoniaGas>=0);
 assert.equal(p.practicalPlan('Ammonia',40,'source:'+ammoniaGas).acquisitions[0].source.method,'Gas condenser');
 console.log('Passed: ammonia synthesis for direct and intermediate plans, with optional condenser route retained.');
+// Zombie Blood is assigned by the zombification system, not an entity prototype.
+const ambuzol=p.practicalPlan('Ambuzol',40);
+assert.equal(ambuzol.produced,40);
+assert.equal(ambuzol.stock.ZombieBlood,20);
+assert(!Object.hasOwn(ambuzol.stock,'Ambuzol'));
+assert.deepEqual(ambuzol.steps.at(-1).inputs.map(x=>[x.id,x.amount]),[['Ultravasculine',10],['Mannitol',20],['Romerodone',10]]);
+assert.equal(ambuzol.steps.at(-1).reaction.id,'Ambuzol');
+assert(ambuzol.steps.some(s=>s.reaction.id==='ZombieBloodBreakdown'&&s.reaction.equipment.includes('Centrifuge')));
+assert(ambuzol.steps.some(s=>s.reaction.id==='Ultravasculine'));
+assert(ambuzol.steps.some(s=>s.reaction.id==='Mannitol'));
+assert(ambuzol.acquisitions.some(a=>a.id==='ZombieBlood'&&a.source.variableVolume&&a.source.entity==='ZombieComponent'));
+assert.equal(p.practicalPlan('Ambuzol',90).produced,92);
+const ambuzolSource=p.sourceOptions('Ambuzol').findIndex(s=>s.entity==='ChemistryBottleAmbuzol');
+assert(ambuzolSource>=0);
+assert.equal(p.practicalPlan('Ambuzol',30,'source:'+ambuzolSource).steps.length,0);
+console.log('Passed: Ambuzol automatic synthesis, zombie blood centrifugation, ingredient amounts and optional direct acquisition.');
 let i=p.sourceOptions('Toxin').findIndex(s=>s.entity==='FoodMeatSnake');
 assert.equal(p.plan('Toxin',20,'source:'+i,false).acquisitions[0].source.entity,'FoodMeatSnake');
 for(const id of Object.keys(d.reagents)){

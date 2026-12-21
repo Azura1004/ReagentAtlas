@@ -107,6 +107,15 @@ def collect(repo, root, reagents, records, fields, val, block, listval):
             ref=pairs(block(blood,'bloodReferenceSolution')) if 'bloodReferenceSolution' in blood else {'Blood':600}
             for rid,n in ref.items():
                 add(rid,eid,n,'Bloodstream (available volume varies)',source=source)
+    # Zombification changes the bloodstream at runtime, not in a mob YAML.
+    # The component's one-unit NewBloodReagents is a composition reference,
+    # not a fixed amount that can be drawn from a transformed creature.
+    zombie=repo/'Content.Shared'/'Zombies'/'ZombieComponent.cs'
+    transform=repo/'Content.Server'/'Zombies'/'ZombieSystem.Transform.cs'
+    if zombie.is_file() and transform.is_file():
+        match=re.search(r'NewBloodReagents\s*=\s*new\(\[new\("(\w+)",\s*([\d.]+)\)\]\)',zombie.read_text(encoding='utf-8-sig'))
+        if match and 'ChangeBloodReagents(target, zombiecomp.NewBloodReagents)' in transform.read_text(encoding='utf-8-sig'):
+            add(match[1],'ZombieComponent',float(match[2]),'Bloodstream (available volume varies)',name='Zombified humanoid',source=zombie.relative_to(repo).as_posix(),variableVolume=True)
     # Grown produce is overwritten by PlantChemicals, distinct from spawned item composition.
     for eid,(p,f,_) in entities.items():
         if not p.is_relative_to(root/'Hydroponics') or val(f,'abstract',False):continue
