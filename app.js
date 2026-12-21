@@ -307,6 +307,31 @@ function renderSavePanel(){
  (savedNotice?'<div class="save-notice" role="status">'+esc(savedNotice)+'</div>':'')+(storageWarning?'<div class="conditions">'+esc(storageWarning)+'</div>':'')+(routeWarning?'<div class="conditions save-warning">'+esc(routeWarning)+'</div>':'')+
  (savePanel?'<div class="card save-form"><div class="control"><label for="saveFolder">Folder</label><select id="saveFolder">'+options+'<option value="new"'+(!savedFolders.length?' selected':'')+'>+ New folder</option></select></div><div class="control" id="newFolderControl"'+(savedFolders.length?' hidden':'')+'><label for="saveNewFolder">New folder name</label><input id="saveNewFolder" maxlength="100" placeholder="e.g. Round-start medical"></div><div class="control"><label for="savePlanLabel">Plan name (optional; blank keeps existing name)</label><input id="savePlanLabel" maxlength="120" placeholder="'+esc(displayName(selected))+'"></div><button id="commitSavedPlan" class="primary">Save plan</button><div id="saveError" class="red" role="alert"></div></div>':'');
 }
+function folderTotals(f){
+ const needed={},made={},direct={},external=new Set(),notices=[];
+ const add=(obj,id,qty)=>{obj[id]=(obj[id]||0)+qty};
+ for(const p of f.plans){
+  const label=p.label||displayName(p.reagent);
+  if(!Object.hasOwn(R,p.reagent)){notices.push(label+': reagent missing from current data; omitted.');continue}
+  const route=restoreRoute(p);
+  try{
+   const plan=P.practicalPlan(p.reagent,p.amount,route??'',p.dispenser);
+   if(route===null)notices.push(label+': saved route unavailable; totals use Automatic.');
+   for(const [id,n] of Object.entries(plan.stock))add(needed,id,n);
+   add(plan.steps.some(s=>s.target===p.reagent)?made:direct,p.reagent,plan.produced);
+   for(const a of plan.acquisitions)if(a.source.method==='External')external.add(a.id);
+  }catch(e){notices.push(label+': '+e.message+' (omitted).')}
+ }
+ return {needed,made,direct,external:[...external],notices};
+}
+function folderSummary(f){
+ if(!f)return '';
+ const {needed,made,direct,external,notices}=folderTotals(f);
+ const sum=obj=>Object.values(obj).reduce((a,b)=>a+b,0);
+ const rows=obj=>alphabeticalEntries(obj).map(([id,n])=>row(id,n)).join('');
+ const panel=(heading,obj,empty)=>'<div class="card folder-total-card"><h3>'+heading+' <span class="muted">('+fmt(sum(obj))+' u)</span></h3>'+(rows(obj)||'<div class="muted">'+empty+'</div>')+'</div>';
+ return '<section class="folder-summary" id="folderSummary"><h2>'+esc(f.name)+' — Summary</h2><div class="folder-total-grid">'+panel('Total starting reagents needed',needed,'No starting reagents.')+panel('Total made',made,'No synthesis output.')+(Object.keys(direct).length?panel('Obtain directly / references',direct,''):'')+'</div>'+(external.length?'<p class="conditions">Obtain separately (no automatic acquisition route): '+alphabeticalChems(external.map(id=>({id}))).map(x=>link(x.id)).join(', ')+'.</p>':'')+notices.map(n=>'<p class="conditions">'+esc(n)+'</p>').join('')+'<p class="muted">Totals sum the individual plans, including whole-unit rounding. Only final target products are counted as made. Starting requirements assume separate plans, without sharing catalysts or surplus between them.</p></section>';
+}
 function savedView(){
  const f=folderById(activeFolder)||savedFolders[0];
  if(f)activeFolder=f.id;
@@ -320,7 +345,7 @@ function savedView(){
  (savedNotice?'<div class="save-notice" role="status">'+esc(savedNotice)+'</div>':'')+(storageWarning?'<div class="conditions">'+esc(storageWarning)+'</div>':'')+
  '<div class="saved-grid"><aside class="card folder-pane"><h2>Folders</h2><div class="folder-list">'+(folders||'<p class="muted">Create your first folder below.</p>')+'</div><label class="control" for="newSavedFolder">New folder<input id="newSavedFolder" maxlength="100" placeholder="Round-start medical"></label><button id="createSavedFolder" class="primary">Create folder</button></aside>'+
  '<div class="saved-folder-content">'+(f?'<div class="saved-folder-header"><div><h2>'+esc(f.name)+'</h2><span class="muted">'+f.plans.length+' '+(f.plans.length===1?'plan':'plans')+(f.plans.length>1?' · Drag handles to reorder':'')+'</span></div><div class="folder-tools"><input id="renameSavedFolder" maxlength="100" aria-label="Rename folder" value="'+esc(f.name)+'"><button id="commitRenameFolder" class="small-btn">Rename</button><button id="requestDeleteFolder" class="small-btn">Delete folder</button></div></div>'+
- (deleteFolderPending===f.id?'<div class="card save-warning">Delete '+esc(f.name)+' and its '+f.plans.length+' saved plans? <button id="confirmDeleteFolder" class="small-btn">Delete</button> <button id="cancelDeleteFolder" class="small-btn">Cancel</button></div>':'')+'<div class="card saved-plans-list">'+plans+'</div>':'<div class="empty">Create a folder or save a synthesis plan to get started.</div>')+'</div></div><p class="muted">Saved in this browser. Export a backup to move plans to another browser or keep them when clearing site data. Plans are recalculated from current game data when opened.</p>';
+ (deleteFolderPending===f.id?'<div class="card save-warning">Delete '+esc(f.name)+' and its '+f.plans.length+' saved plans? <button id="confirmDeleteFolder" class="small-btn">Delete</button> <button id="cancelDeleteFolder" class="small-btn">Cancel</button></div>':'')+'<div class="card saved-plans-list">'+plans+'</div>':'<div class="empty">Create a folder or save a synthesis plan to get started.</div>')+'</div></div>'+folderSummary(f)+'<p class="muted">Saved in this browser. Export a backup to move plans to another browser or keep them when clearing site data. Plans are recalculated from current game data when opened.</p>';
 }
 function handleSavedClick(b){
  try{

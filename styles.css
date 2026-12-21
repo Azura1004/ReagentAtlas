@@ -212,3 +212,8 @@ a[data-atlas-nav]:focus-visible,nav a.navbtn:focus-visible{outline:2px solid var
 
 /* Filterable ingredient picker in the pill editor. */
 .pill-picker{max-width:560px;margin:12px 0}.pill-picker .control input{width:100%;min-width:0}.pill-picker #pillIngredientResults{margin-top:7px;font-size:12px}.pill-picker .pill-add{align-items:flex-start;margin-top:5px}.pill-picker .pill-add select{max-width:none;min-height:112px;padding:5px}.pill-picker select option{padding:4px 7px}.pill-picker .pill-add button{flex:none}
+
+/* Selected saved folder totals. */
+.folder-summary{margin-top:24px}.folder-summary h2{overflow-wrap:anywhere}
+.folder-total-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;align-items:start}
+.folder-total-card{min-width:0}.folder-total-card h3{margin:0 0 10px}.folder-total-card h3 .muted{font-weight:400;white-space:nowrap}
