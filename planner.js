@@ -180,7 +180,7 @@ function makePlanner(data){
    for(const x of g.inputs){
     if(x.amount<1||heat(x)<=0)continue;
     const hot=Math.ceil((room+(r.minTemp-room)*total/heat(x))*10+1e-7)/10;
-    if(avoidShortcut.has(x.id)){excluded.push({id:x.id,hot,reason:'avoid the 1u overheating shortcut'});continue}
+    if(avoidShortcut.has(x.id)){excluded.push({id:x.id,hot,reason:x.id==='WeldingFuel'?'1u shortcut: overheating and unwanted reactions':'1u shortcut: overheating and unintended Benzene formation'});continue}
     const final=room+(hot-room)*heat(x)/total;
     if(final>(r.maxTemp??Infinity))continue;
     const pure=data.reactions.find(other=>other.id!==r.id&&!other.equipment.length&&Object.keys(other.reactants).length===1&&canReact(other,new Set([x.id]),volumes)&&(other.minTemp??0)<=hot&&(other.maxTemp??Infinity)>=room);

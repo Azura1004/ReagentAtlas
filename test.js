@@ -168,8 +168,12 @@ const heatHtml=vm.runInContext("heatingDetails(P.practicalPlan('Diphenhydramine'
 assert.match(heatHtml,/Heat 1 u of ethanol to ~715.4 K/i);
 assert.match(heatHtml,/Avoid preheating: oil \(Ash reaction at 520 K\)/i);
 assert.match(heatHtml,/ChemMaster buffer/);
-assert.match(heatHtml,/Do not preheat Hydrogen, Carbon or Welding Fuel/);
-assert.match(heatHtml,/Benzene at 310 K/);
+assert.doesNotMatch(heatHtml,/Do not preheat Hydrogen, Carbon or Welding Fuel/);
+assert.match(heatHtml,/carbon \(1u shortcut: overheating and unintended Benzene formation\)/i);
+const ammoniaHeat=vm.runInContext("heatingDetails(P.practicalPlan('Ammonia',40).steps.at(-1))",ctx);
+assert.match(ammoniaHeat,/Avoid preheating: hydrogen \(1u shortcut: overheating and unintended Benzene formation\)/i);
+const sigynateHeat=vm.runInContext("heatingDetails(P.practicalPlan('Sigynate',90).steps.at(-1))",ctx);
+assert.doesNotMatch(sigynateHeat,/Avoid preheating|Hydrogen, Carbon or Welding Fuel|Benzene/);
 assert.match(vm.runInContext("heatingDetails(P.practicalPlan('Benzene',90).steps.at(-1))",ctx),/No suitable ingredient found/);
 function click(dataset={},id=''){handlers.click({target:{closest:()=>({dataset,id})}});}
 // Preserve game data while consistently capitalizing the catalog sidebar.
@@ -467,6 +471,11 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  assert.equal(totals.intermediate.Leporazine,20);
  assert.equal(totals.catalysts.Plasma,1);
  assert.match(el('content').innerHTML,/Intermediate reagents made/);
+ const folderSummaryHtml=el('content').innerHTML.split('id="folderSummary"')[1];
+ assert(folderSummaryHtml.indexOf('Total starting reagents needed')<folderSummaryHtml.indexOf('Intermediate reagents made'));
+ assert(folderSummaryHtml.indexOf('Intermediate reagents made')<folderSummaryHtml.indexOf('Total made'));
+ const directSummary=nstate('folderSummary({name:"Test",plans:[{reagent:"Water",amount:10,route:{kind:"auto"},dispenser:true}]})');
+ assert(directSummary.indexOf('Obtain directly / references')<directSummary.indexOf('Total made'));
  assert.match(el('content').innerHTML,/Reusable catalysts:/);
  const shared=JSON.parse(nstate('JSON.stringify(folderTotals({plans:["DexalinPlus","Leporazine","Pyrazine"].map(reagent=>({reagent,amount:90,route:{kind:"auto"},dispenser:true}))}))'));
  assert.equal(shared.needed.Plasma,1);
