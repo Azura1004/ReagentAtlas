@@ -364,6 +364,7 @@ function savedView(){
 function handleSavedClick(b){
  try{
   if(b.id==='backSavedFolder'){backToFolder();return true}
+  if(b.id==='planFolderTotal'){openFolderTotal();return true}
   if(b.id==='viewSavedPlans'){if(openedPlan)backToFolder();else showSavedFolder();return true}
   if(b.dataset.adjacentPlan){openSaved(b.dataset.planFolder,b.dataset.adjacentPlan,{adjacent:true});return true}
   if(b.id==='toggleSavePlan'){savePanel=!savePanel;savedNotice='';render();return true}
@@ -1084,9 +1085,27 @@ function readTargetAmount(){
  return n;
 }
 function batchContainerName(id){return id==='LargeBeaker'?'Large beaker':'Jug'}
+function folderBatchSuggestion(plan){
+ const f=folderById(openedPlan?.folder);
+ if(!f||plan.steps.at(-1)?.target!==selected)return '';
+ const total=folderTotals(f).made[selected]||0;
+ if(total<=plan.produced+1e-8||total>1000000)return '';
+ return '<div class="batch-recs"><h3>Folder production total</h3><div class="batch-chips"><button class="primary" id="planFolderTotal">Plan '+fmt(total)+' u for '+esc(f.name)+'</button></div><p class="muted">Prepare the full amount needed across this folder, including '+fmt(total-plan.produced)+' u produced for other plans. This opens a separate calculation and leaves your saved target unchanged.</p></div>';
+}
+function openFolderTotal(){
+ const f=folderById(openedPlan?.folder);
+ if(!f)return;
+ const total=folderTotals(f).made[selected]||0;
+ if(!(total>0&&total<=1000000))return;
+ const plan=P.practicalPlan(selected,total,recipe,useDispenser);
+ if(plan.steps.at(-1)?.target!==selected)throw Error('Choose a synthesis route for this folder total.');
+ amount=total;openedPlan=null;activeFolder=f.id;savePanel=false;routeWarning='';
+ savedNotice='Combined folder calculation: '+fmt(total)+' u '+displayName(selected)+'. Saved target unchanged. Use this stock in the other recipes rather than repeating their intermediate synthesis.';
+ render();updateViewLocation();
+}
 function recommendedTargets(plan){
  const options=P.recommendations(plan,selected,recipe,useDispenser);
- return '<div class="batch-recs"><h3>Recommended target quantities</h3><div class="batch-chips">'+options.map(x=>'<button class="small-btn '+(x.amount===amount?'selected':'')+'" data-target-amount="'+x.amount+'" title="'+esc(x.label)+'"><strong>'+fmt(x.amount)+' u</strong><span>'+esc(x.label)+'</span></button>').join('')+'</div><p class="muted">Suggested from the selected recipe and container capacity. Intermediate batches may leave extra reagents.</p></div>';
+ return folderBatchSuggestion(plan)+'<div class="batch-recs"><h3>Recommended target quantities</h3><div class="batch-chips">'+options.map(x=>'<button class="small-btn '+(x.amount===amount?'selected':'')+'" data-target-amount="'+x.amount+'" title="'+esc(x.label)+'"><strong>'+fmt(x.amount)+' u</strong><span>'+esc(x.label)+'</span></button>').join('')+'</div><p class="muted">Suggested from the selected recipe and container capacity. Intermediate batches may leave extra reagents.</p></div>';
 }
 function heatingDetails(step){
  const advice=P.heatingAdvice(step,P.machine.containers[batchVessel]);
