@@ -738,6 +738,8 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  assert(prevented);assert.equal(nstate('selected'),'Toxin');
  console.log('Passed: native links, recipe and usage deep links, planner amount/route/dispenser, saved-plan deep links and modifier-click preservation.');
  const pills=loadLink('#pills');
+ assert.equal(pills.state('groups.at(-1)'),'Other');
+ assert.equal(pills.state('pillCount'),6);
  assert.equal(pills.state('mode'),'pills');
  assert(pills.get('content').innerHTML.includes('Pill planner'));
  assert(pills.get('content').innerHTML.includes('6 pills at 20u each'));
@@ -766,6 +768,8 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
  assert.match(pills.state('(()=>{const old=pillRecipes[pillRecipeIndex][1];try{pillRecipes[pillRecipeIndex][1]={Water:10.01,Dylovene:9.99};return pillResults()}finally{pillRecipes[pillRecipeIndex][1]=old}})()'),/Total reagents to prepare \(2,000u\)/);
  pills.ev2.input({target:{id:'pillCount',valueAsNumber:0}});
  assert(pills.get('pillResults').textContent.includes('Enter a whole number'));
+ assert.equal(loadLink('#pills').state('pillCount'),13);
+ assert(loadLink('#pills').get('content').innerHTML.includes('13 pills at 20u each'));
  pills.get('catalogTab').onclick({preventDefault(){}});
  assert.equal(pills.state('mode'),'catalog');
  pills.get('pillsTab').onclick({preventDefault(){}});

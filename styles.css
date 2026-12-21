@@ -219,3 +219,38 @@ a[data-atlas-nav]:focus-visible,nav a.navbtn:focus-visible{outline:2px solid var
 .folder-total-card{min-width:0}.folder-total-card h3{margin:0 0 10px}.folder-total-card h3 .muted{font-weight:400;white-space:nowrap}
 
 .folder-total-grid>.folder-total-card:last-child{grid-column-end:-1}
+
+/* Allow horizontal swipes within navigation while the page stays centered. */
+@media(max-width:1050px){
+ header{gap:10px}
+ header nav{flex:1 1 auto;min-width:0;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scroll-snap-type:x proximity}
+ header nav a.navbtn{flex:none;scroll-snap-align:center;min-height:40px;display:flex;align-items:center}
+ header nav a.navbtn:first-child{margin-left:auto}
+ header nav a.navbtn:last-child{margin-right:auto}
+ main,.sidebar,.workspace,#content,.hero>div,.planner-grid>div,.control,.folder-pane{min-width:0}
+ .workspace,.saved-mode>.workspace{width:100%;margin-inline:auto;box-sizing:border-box}
+ #content{overflow-wrap:anywhere}
+ .planner-controls .control,.control input,.control select,.save-form>*{max-width:100%;min-width:0}
+ .control select{width:100%}
+}
+@media(max-width:760px){
+ header{height:auto;position:static;flex-direction:column;align-items:center;padding:10px 0 0;gap:6px}
+ header .brand{width:100%;justify-content:center}
+ header nav{width:100%;padding:3px 12px 8px;box-sizing:border-box;gap:6px}
+ header nav a.navbtn{font-size:14px;padding:9px 12px;min-height:44px;scroll-snap-align:center}
+ main{display:block}
+ .sidebar{position:static;height:270px;min-height:0;border:0;border-bottom:1px solid var(--line);padding:14px}
+ .workspace,.saved-mode>.workspace{padding:18px 14px 32px}
+ .hero{gap:12px}
+ .hero h1{font-size:clamp(22px,6vw,30px);overflow-wrap:anywhere}
+ .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+ .tabs a[data-atlas-nav]{flex:none;white-space:nowrap}
+ .planner-controls .control,.pill-selector .control,.save-form .control{flex:1 1 100%;width:100%;max-width:100%}
+ .planner-controls .control input,.pill-selector .control input{width:100%}
+ .batch-settings,.saved-planner-nav,.folder-tools,footer{flex-wrap:wrap;min-width:0}
+ .card,.card input,.card select,.card button,.batch-settings select,.folder-tools input{max-width:100%;box-sizing:border-box}
+ .folder-pane,.saved-plans-list,.planner-grid{grid-template-columns:minmax(0,1fr)}
+ .pill-add{min-width:0;flex-wrap:wrap}
+ .pill-picker .pill-add select{flex:1 1 100%;max-width:100%}
+ footer{padding-inline:14px;overflow-wrap:anywhere}
+}

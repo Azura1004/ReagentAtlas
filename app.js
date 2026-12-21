@@ -420,7 +420,7 @@ async function importSaved(file){
 }
 
 const all=Object.values(R).sort((a,b)=>a.name.localeCompare(b.name));
-const groups=[...new Set(all.map(r=>r.group))].sort();
+const groups=[...new Set(all.map(r=>r.group))].sort((a,b)=>Number(a==='Other')-Number(b==='Other')||a.localeCompare(b,'en'));
 $('category').innerHTML=['All categories',...groups].map(g=>'<option>'+esc(g)+'</option>').join('');
 $('revision').textContent='Source '+D.meta.commit+' · '+D.meta.date+(D.meta.dirty?' · local edits':'');
 $('search').addEventListener('input',e=>{query=e.target.value;renderList()});
@@ -811,7 +811,13 @@ try{
 }catch(e){}
 function persistPillRecipes(){try{window.localStorage.setItem(PILL_RECIPES_KEY,JSON.stringify(pillRecipes));return true}catch(e){return false}}
 let pillRecipeIndex = 0;
-let pillCount = 6;
+const PILL_COUNT_KEY='reagent-atlas.pill-count.v1';
+const validPillCount=n=>Number.isInteger(n)&&n>=1&&n<=10000;
+let pillCount=6;
+try{
+ const stored=Number(window.localStorage.getItem(PILL_COUNT_KEY));
+ if(validPillCount(stored))pillCount=stored;
+}catch{}
 let pillBatchLimit = 6;
 const PILL_LABEL_KEY='reagent-atlas.pill-labels.v1';
 let pillLabels=Object.create(null);
@@ -1006,11 +1012,12 @@ function handlePillInput(event) {
  }
  if(event.target.id !== 'pillCount') return false;
  const count = event.target.valueAsNumber;
- if(!Number.isInteger(count) || count < 1 || count > 10000) {
+ if(!validPillCount(count)) {
   $('pillResults').textContent = 'Enter a whole number from 1 to 10,000.';
   return true;
  }
  pillCount = count;
+ try{window.localStorage.setItem(PILL_COUNT_KEY,String(count))}catch{}
  $('pillResults').innerHTML = pillResults();
  return true;
 }
@@ -1161,6 +1168,15 @@ function render(){
  $('catalogTab').href=catalogHref(selected,tab);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser);$('savedTab').href=savedHref(openedPlan?.folder||activeFolder);$('labelsTab').href='#labels';
  $('catalogTab').classList.toggle('active',mode==='catalog');$('synthesisTab').classList.toggle('active',mode==='synthesis');$('savedTab').classList.toggle('active',mode==='saved');$('labelsTab').classList.toggle('active',mode==='labels');$('mainLayout').classList.toggle('saved-mode',mode==='saved'||mode==='labels'||mode==='pills');
  $('pillsTab').classList.toggle('active',mode==='pills');
+ // Keep the selected tab visible on deep links without moving the page.
+ const activeTab=document.querySelector?.('header nav .active');
+ if(activeTab){
+  const nav=activeTab.parentElement;
+  if(nav.scrollWidth>nav.clientWidth){
+   const tabBox=activeTab.getBoundingClientRect(),navBox=nav.getBoundingClientRect();
+   if(tabBox.left<navBox.left||tabBox.right>navBox.right)nav.scrollLeft+=tabBox.left-navBox.left-(nav.clientWidth-tabBox.width)/2;
+  }
+ }
  renderList();const r=R[selected];$('content').innerHTML=mode==='saved'?savedView():mode==='labels'?labelsView():mode==='pills'?pillsView():mode==='catalog'?catalog(r):synth(r);
  if(mode==='synthesis')drawPlan();
 }
