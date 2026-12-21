@@ -308,29 +308,37 @@ function renderSavePanel(){
  (savePanel?'<div class="card save-form"><div class="control"><label for="saveFolder">Folder</label><select id="saveFolder">'+options+'<option value="new"'+(!savedFolders.length?' selected':'')+'>+ New folder</option></select></div><div class="control" id="newFolderControl"'+(savedFolders.length?' hidden':'')+'><label for="saveNewFolder">New folder name</label><input id="saveNewFolder" maxlength="100" placeholder="e.g. Round-start medical"></div><div class="control"><label for="savePlanLabel">Plan name (optional; blank keeps existing name)</label><input id="savePlanLabel" maxlength="120" placeholder="'+esc(displayName(selected))+'"></div><button id="commitSavedPlan" class="primary">Save plan</button><div id="saveError" class="red" role="alert"></div></div>':'');
 }
 function folderTotals(f){
- const needed={},made={},direct={},external=new Set(),notices=[];
+ const needed={},made={},intermediate={},direct={},external=new Set(),notices=[];
+ let catalysts={};
  const add=(obj,id,qty)=>{obj[id]=(obj[id]||0)+qty};
  for(const p of f.plans){
   const label=p.label||displayName(p.reagent);
   if(!Object.hasOwn(R,p.reagent)){notices.push(label+': reagent missing from current data; omitted.');continue}
   const route=restoreRoute(p);
   try{
-   const plan=P.practicalPlan(p.reagent,p.amount,route??'',p.dispenser);
+   const plan=P.practicalPlan(p.reagent,p.amount,route??'',p.dispenser,catalysts);
+   catalysts=plan.catalysts;
    if(route===null)notices.push(label+': saved route unavailable; totals use Automatic.');
    for(const [id,n] of Object.entries(plan.stock))add(needed,id,n);
-   add(plan.steps.some(s=>s.target===p.reagent)?made:direct,p.reagent,plan.produced);
+   const final=plan.steps.at(-1);
+   add(final?.target===p.reagent?made:direct,p.reagent,plan.produced);
+   for(const step of plan.steps){
+    if(step===final&&step.target===p.reagent)continue;
+    const product=step.products.find(x=>x.id===step.target);
+    if(product)add(intermediate,product.id,product.amount);
+   }
    for(const a of plan.acquisitions)if(a.source.method==='External')external.add(a.id);
   }catch(e){notices.push(label+': '+e.message+' (omitted).')}
  }
- return {needed,made,direct,external:[...external],notices};
+ return {needed,made,intermediate,direct,catalysts,external:[...external],notices};
 }
 function folderSummary(f){
  if(!f)return '';
- const {needed,made,direct,external,notices}=folderTotals(f);
+ const {needed,made,intermediate,direct,catalysts,external,notices}=folderTotals(f);
  const sum=obj=>Object.values(obj).reduce((a,b)=>a+b,0);
  const rows=obj=>alphabeticalEntries(obj).map(([id,n])=>row(id,n)).join('');
  const panel=(heading,obj,empty)=>'<div class="card folder-total-card"><h3>'+heading+' <span class="muted">('+fmt(sum(obj))+' u)</span></h3>'+(rows(obj)||'<div class="muted">'+empty+'</div>')+'</div>';
- return '<section class="folder-summary" id="folderSummary"><h2>'+esc(f.name)+' — Summary</h2><div class="folder-total-grid">'+panel('Total starting reagents needed',needed,'No starting reagents.')+panel('Total made',made,'No synthesis output.')+(Object.keys(direct).length?panel('Obtain directly / references',direct,''):'')+'</div>'+(external.length?'<p class="conditions">Obtain separately (no automatic acquisition route): '+alphabeticalChems(external.map(id=>({id}))).map(x=>link(x.id)).join(', ')+'.</p>':'')+notices.map(n=>'<p class="conditions">'+esc(n)+'</p>').join('')+'<p class="muted">Totals sum the individual plans, including whole-unit rounding. Only final target products are counted as made. Starting requirements assume separate plans, without sharing catalysts or surplus between them.</p></section>';
+ return '<section class="folder-summary" id="folderSummary"><h2>'+esc(f.name)+' — Summary</h2><div class="folder-total-grid">'+panel('Total starting reagents needed',needed,'No starting reagents.')+panel('Total made',made,'No synthesis output.')+panel('Intermediate reagents made',intermediate,'No intermediate synthesis.')+(Object.keys(direct).length?panel('Obtain directly / references',direct,''):'')+'</div>'+(Object.keys(catalysts).length?'<p class="muted">Reusable catalysts: '+alphabeticalEntries(catalysts).map(([id,n])=>link(id)+' '+fmt(n)+' u').join(', ')+'.</p>':'')+(external.length?'<p class="conditions">Obtain separately (no automatic acquisition route): '+alphabeticalChems(external.map(id=>({id}))).map(x=>link(x.id)).join(', ')+'.</p>':'')+notices.map(n=>'<p class="conditions">'+esc(n)+'</p>').join('')+'<p class="muted">Totals sum the individual plans, including whole-unit rounding. Catalysts are counted once at the maximum required amount, assuming you recover and reuse them. Intermediate totals are the actual planned amounts produced before the final reactions, including rounding. Other surplus and by-products are not reused.</p></section>';
 }
 function savedView(){
  const f=folderById(activeFolder)||savedFolders[0];

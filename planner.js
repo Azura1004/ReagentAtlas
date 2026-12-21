@@ -71,10 +71,10 @@ function makePlanner(data){
   if(r.quantized)nums.push(100);
   return 100/nums.reduce(gcd,0);
  }
- function plan(target,amount,preferred='',useDispenser=true,practical=false){
+ function plan(target,amount,preferred='',useDispenser=true,practical=false,reusableCatalysts={}){
   if(!Number.isFinite(amount)||amount<=0||amount>1000000)throw new Error('Enter an amount between 0 and 1,000,000 u.');
   const requested=amount;if(practical)amount=whole(amount);let produced=amount;
-  const stock={},catalysts={},steps=[],warnings=new Set(),surplus={},acquisitionMap=new Map();
+  const stock={},catalysts={...reusableCatalysts},steps=[],warnings=new Set(),surplus={},acquisitionMap=new Map();
   const available=id=>useDispenser?base.has(id):id==='Water';
   function add(obj,id,n){obj[id]=(obj[id]||0)+n}
   function sources(id){return sourceOptions(id)}
@@ -136,7 +136,7 @@ function makePlanner(data){
   need(target,amount,new Set(),preferred);
   return {stock,catalysts,steps,warnings:[...warnings],surplus,acquisitions:[...acquisitionMap.values()],requested,produced};
  }
- function practicalPlan(target,amount,preferred='',useDispenser=true){return plan(target,amount,preferred,useDispenser,true)}
+ function practicalPlan(target,amount,preferred='',useDispenser=true,reusableCatalysts={}){return plan(target,amount,preferred,useDispenser,true,reusableCatalysts)}
  function batchLimits(step,capacity){
   const r=step.reaction,unit=step.unit||factorUnit(r,step.target);
   const reagents=Object.values(r.reactants).filter(v=>!v.catalyst).map(v=>v.amount);
