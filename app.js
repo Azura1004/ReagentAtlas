@@ -1053,10 +1053,11 @@ function heatingDetails(step){
  const advice=P.heatingAdvice(step,P.machine.containers[batchVessel]);
  if(!advice)return '';
  const heading='<strong>1u heating trick</strong>';
+ const precaution='<p class="conditions"><strong>Do not preheat Hydrogen, Carbon or Welding Fuel using this shortcut.</strong> Heating 1u can overshoot quickly. Hydrogen and Carbon can form Benzene at 310 K when mixed. Use controlled heating instead if no suitable alternative is available.</p>';
  if(advice.reason)return '<div class="mixing-instruction">'+heading+'<div>'+esc(advice.reason)+'</div></div>';
- return '<div class="mixing-instruction heating-advice">'+heading+advice.groups.map(g=>{
+ return '<div class="mixing-instruction heating-advice">'+heading+precaution+advice.groups.map(g=>{
   const h=g.recommended,prefix=advice.groups.length>1||g.count>1?g.count+'x batches (each): ':'';
-  const avoid=g.excluded.map(x=>esc(name(x.id))+' ('+esc(title(x.reaction.id))+' reaction'+(x.reaction.minTemp!=null?' at '+fmt(x.reaction.minTemp)+' K':'')+')').join('; ');
+  const avoid=g.excluded.map(x=>esc(name(x.id))+' ('+(x.reason?esc(x.reason):esc(title(x.reaction.id))+' reaction'+(x.reaction.minTemp!=null?' at '+fmt(x.reaction.minTemp)+' K':''))+')').join('; ');
   if(!h)return '<div>'+esc(prefix)+'No suitable ingredient found for this shortcut. Check the mixing warnings and use controlled heating.</div>'+(avoid?'<div class="conditions">Avoid preheating: '+avoid+'.</div>':'');
   const cap=Math.max(...(P.machine.hotplateContainers||['LargeBeaker']).map(id=>P.machine.containers[id]||0));
   return '<div>'+esc(prefix)+'<strong>Heat 1 u of '+esc(name(h.id))+' to ~'+fmt(h.hot)+' K.</strong> '+(h.amount>cap?'Prepare '+fmt(h.amount)+' u total in compatible beakers: repeat the 1u heating and ChemMaster fill in portions of at most '+cap+' u, all at the same temperature. Combine the hot portions in a clean larger container before the final transfer. ':h.amount>1?'Use the ChemMaster buffer to add '+fmt(h.amount-1)+' u of the same reagent into that hot beaker (total '+fmt(h.amount)+' u). ':'')+'Transfer the full hot portion into the other premixed ingredients'+(step.reaction.equipment.length?' using the required reaction equipment':'')+'.</div>'+(avoid?'<div class="conditions">Avoid preheating: '+avoid+'.</div>':'');

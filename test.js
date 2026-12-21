@@ -54,11 +54,19 @@ console.log('Passed: source-derived lab sizes and button amounts, all-reagent wh
 const rx=id=>d.reactions.find(x=>x.id===id);
 const hotAdvice=(id,amount=90,cap=120)=>p.heatingAdvice(p.practicalPlan(id,amount).steps.at(-1),cap);
 const hotDip=hotAdvice('Diphenhydramine');
-assert(hotDip.groups.every(g=>g.recommended.id==='Carbon'&&g.recommended.hot===715.4&&g.excluded.some(x=>x.id==='Oil'&&x.reaction.id==='Ash'&&x.reaction.minTemp===520)));
-assert.equal(hotAdvice('Ammonia').groups[0].recommended.id,'Hydrogen');
+assert(hotDip.groups.every(g=>g.recommended.id==='Ethanol'&&g.recommended.hot===715.4&&g.excluded.some(x=>x.id==='Carbon'&&x.reason)&&g.excluded.some(x=>x.id==='Oil'&&x.reaction.id==='Ash'&&x.reaction.minTemp===520)));
+assert.equal(hotAdvice('Ammonia').groups[0].recommended.id,'Nitrogen');
 assert.equal(hotAdvice('Sigynate').groups[0].recommended.id,'Water');
 assert.equal(hotAdvice('Insuzine').groups[0].recommended.id,'Silicon');
 assert.equal(hotAdvice('Pyrazine').groups[0].recommended.hot,1033.8);
+assert.equal(hotAdvice('Pyrazine').groups[0].recommended.id,'Dermaline');
+assert(hotAdvice('Benzene').groups.every(g=>!g.recommended&&g.excluded.length===2));
+// Synthetic heated fuel input verifies the global precaution even if the
+// current game revision has no temperature-dependent fuel recipe.
+const fuelStep=p.practicalPlan('Ammonia',40).steps.at(-1);
+const fuelReaction={...fuelStep.reaction,id:'HeatingPrecautionTest',reactants:{WeldingFuel:{amount:3,catalyst:false},Nitrogen:{amount:1,catalyst:false}}};
+const fuelAdvice=p.heatingAdvice({...fuelStep,reaction:fuelReaction,inputs:fuelStep.inputs.map(x=>x.id==='Hydrogen'?{...x,id:'WeldingFuel'}:x)},120);
+assert(fuelAdvice.groups.every(g=>g.recommended?.id!=='WeldingFuel'&&g.excluded.some(x=>x.id==='WeldingFuel'&&x.reason)));
 assert.match(hotAdvice('Ash').reason,/Single-ingredient/);
 assert.equal(hotAdvice('Bicaridine'),null);
 for(const r of d.reactions.filter(r=>r.minTemp>293.15&&Object.keys(r.products).length)){
@@ -66,7 +74,7 @@ for(const r of d.reactions.filter(r=>r.minTemp>293.15&&Object.keys(r.products).l
  if(!step||step.reaction.id!==r.id)continue;
  for(const cap of Object.values(d.lab.containers)){
   const advice=p.heatingAdvice(step,cap);
-  for(const g of advice?.groups||[]){if(!g.recommended)continue;assert(g.recommended.final+1e-7>=r.minTemp,r.id);assert(g.recommended.final<=(r.maxTemp??Infinity),r.id);assert(!g.excluded.some(x=>x.id===g.recommended.id));}
+  for(const g of advice?.groups||[]){if(!g.recommended)continue;assert(g.recommended.final+1e-7>=r.minTemp,r.id);assert(g.recommended.final<=(r.maxTemp??Infinity),r.id);assert(!g.excluded.some(x=>x.id===g.recommended.id));assert(!['Hydrogen','Carbon','WeldingFuel'].includes(g.recommended.id),r.id);}
  }
 }
 console.log('Passed: heating recommendations and temperature ranges, including oil decomposition and unequal inputs.');
@@ -157,9 +165,12 @@ const ctx={console,window:{CHEM_DATA:d,addEventListener(){},localStorage},docume
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'app.js'),'utf8'),ctx);
 const heatHtml=vm.runInContext("heatingDetails(P.practicalPlan('Diphenhydramine',90).steps.at(-1))",ctx);
-assert.match(heatHtml,/Heat 1 u of carbon to ~715.4 K/i);
+assert.match(heatHtml,/Heat 1 u of ethanol to ~715.4 K/i);
 assert.match(heatHtml,/Avoid preheating: oil \(Ash reaction at 520 K\)/i);
 assert.match(heatHtml,/ChemMaster buffer/);
+assert.match(heatHtml,/Do not preheat Hydrogen, Carbon or Welding Fuel/);
+assert.match(heatHtml,/Benzene at 310 K/);
+assert.match(vm.runInContext("heatingDetails(P.practicalPlan('Benzene',90).steps.at(-1))",ctx),/No suitable ingredient found/);
 function click(dataset={},id=''){handlers.click({target:{closest:()=>({dataset,id})}});}
 // Preserve game data while consistently capitalizing the catalog sidebar.
 const sidebar=element('reagentList').innerHTML;

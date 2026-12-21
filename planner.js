@@ -174,9 +174,13 @@ function makePlanner(data){
   const groups=batches.map(g=>{
    const total=g.inputs.reduce((sum,x)=>sum+heat(x),0),volumes=Object.fromEntries(g.inputs.map(x=>[x.id,x.amount]));
    const excluded=[],candidates=[];
+   // Practical precaution: these inputs are too prone to overshoot and
+   // unintended reactions when using the 1u hot-beaker shortcut.
+   const avoidShortcut=new Set(['Hydrogen','Carbon','WeldingFuel']);
    for(const x of g.inputs){
     if(x.amount<1||heat(x)<=0)continue;
     const hot=Math.ceil((room+(r.minTemp-room)*total/heat(x))*10+1e-7)/10;
+    if(avoidShortcut.has(x.id)){excluded.push({id:x.id,hot,reason:'avoid the 1u overheating shortcut'});continue}
     const final=room+(hot-room)*heat(x)/total;
     if(final>(r.maxTemp??Infinity))continue;
     const pure=data.reactions.find(other=>other.id!==r.id&&!other.equipment.length&&Object.keys(other.reactants).length===1&&canReact(other,new Set([x.id]),volumes)&&(other.minTemp??0)<=hot&&(other.maxTemp??Infinity)>=room);
