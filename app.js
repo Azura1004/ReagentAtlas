@@ -28,7 +28,7 @@ function validSaved(data){
   if(!f||typeof f.id!=='string'||ids.has(f.id)||typeof f.name!=='string'||!f.name.trim()||!Array.isArray(f.plans))throw Error('Invalid saved folder.');
   ids.add(f.id);
   const plans=f.plans.map(p=>{
-   if(!p||typeof p.id!=='string'||ids.has(p.id)||typeof p.reagent!=='string'||typeof p.label!=='string'||!Number.isFinite(p.amount)||p.amount<=0||!p.route||!['auto','dispenser','reaction','source'].includes(p.route.kind))throw Error('Invalid saved plan.');
+   if(!p||typeof p.id!=='string'||ids.has(p.id)||typeof p.reagent!=='string'||typeof p.label!=='string'||!Number.isFinite(p.amount)||p.amount<0||p.amount>1000000||!p.route||!['auto','dispenser','reaction','source'].includes(p.route.kind))throw Error('Invalid saved plan.');
    if(p.route.kind==='reaction'&&typeof p.route.id!=='string'||p.route.kind==='source'&&typeof p.route.key!=='string')throw Error('Invalid saved route.');
    ids.add(p.id);
    return {id:p.id,reagent:p.reagent,label:p.label.slice(0,120),amount:p.amount,dispenser:p.dispenser!==false,route:{kind:p.route.kind,id:p.route.id,key:p.route.key,label:typeof p.route.label==='string'?p.route.label:'Saved route'},revision:typeof p.revision==='string'?p.revision:''};
@@ -85,10 +85,10 @@ function existingPlanFor(f,id){
 }
 function savePlanToFolder(f,label){
  const a=Number($('desiredAmount').value),v=$('route').value,disp=$('dispenserToggle').checked;
- if(!Number.isFinite(a)||a<=0)throw Error('Enter a positive target quantity.');
+ if(!Number.isFinite(a)||a<0||a>1000000)throw Error('Enter a target quantity between 0 and 1,000,000 u.');
  const r=routeSnapshot(selected,v);
  // Verify the current settings can be planned before storing them.
- P.practicalPlan(selected,a,v,disp);
+ if(a>0)P.practicalPlan(selected,a,v,disp);
  const existing=existingPlanFor(f,selected),newLabel=String(label||'').trim().slice(0,120);
  const p=existing||{id:uniqueId(),reagent:selected,label:''};
  Object.assign(p,{label:newLabel||p.label,amount:a,dispenser:disp,route:r,revision:D.meta.commit});
@@ -102,8 +102,8 @@ function updateOpenedPlan(){
  const f=folderById(openedPlan?.folder),p=f?.plans.find(x=>x.id===openedPlan.id);
  if(!p||p.reagent!==selected)throw Error('This saved plan is no longer available.');
  const a=Number($('desiredAmount').value),v=$('route').value,disp=$('dispenserToggle').checked;
- if(!Number.isFinite(a)||a<=0)throw Error('Enter a positive target quantity.');
- const r=routeSnapshot(selected,v);P.practicalPlan(selected,a,v,disp);
+ if(!Number.isFinite(a)||a<0||a>1000000)throw Error('Enter a target quantity between 0 and 1,000,000 u.');
+ const r=routeSnapshot(selected,v);if(a>0)P.practicalPlan(selected,a,v,disp);
  Object.assign(p,{amount:a,route:r,dispenser:disp,revision:D.meta.commit});
  amount=a;recipe=v;useDispenser=disp;persistSaved();savedNotice='Updated '+(p.label||displayName(p.reagent))+' in '+f.name+'.';routeWarning='';savePanel=false;
 }
@@ -271,7 +271,7 @@ function handleLocation(){
    if(mode==='catalog'&&selected===id&&tab===next&&!openedPlan)return;
    mode='catalog';selected=id;tab=next;recipe='';
   }else{
-   const qty=Number(arg),a=Number.isFinite(qty)&&qty>0&&qty<=1000000?qty:90;
+   const qty=Number(arg),a=Number.isFinite(qty)&&qty>=0&&qty<=1000000?qty:90;
    let v=route||'';try{routeSnapshot(id,v);if(v==='dispenser'&&!P.base.has(id))v=''}catch(e){v=''}
    const d=disp!=='0';
    if(mode==='synthesis'&&selected===id&&amount===a&&recipe===v&&useDispenser===d&&!openedPlan)return;
@@ -312,6 +312,7 @@ function folderTotals(f){
  let catalysts={};
  const add=(obj,id,qty)=>{obj[id]=(obj[id]||0)+qty};
  for(const p of f.plans){
+  if(p.amount===0)continue; // Reference-only plans do not affect production totals.
   const label=p.label||displayName(p.reagent);
   if(!Object.hasOwn(R,p.reagent)){notices.push(label+': reagent missing from current data; omitted.');continue}
   const route=restoreRoute(p);
@@ -352,7 +353,7 @@ function savedView(){
  const plans=f?.plans.map((p,i)=>{
   const exists=Boolean(R[p.reagent]),stale=exists&&restoreRoute(p)===null;
   const reagentLink=html=>exists?navLink(catalogHref(p.reagent),'class="link saved-reagent-link" data-chem="'+esc(p.reagent)+'"',html):html;
-  return '<article class="saved-plan '+(lastOpened?.folder===f.id&&lastOpened?.id===p.id?'last-opened':'')+'" id="saved-row-'+esc(p.id)+'" data-saved-row="'+esc(p.id)+'" data-row-folder="'+esc(f.id)+'"><div class="plan-order"><button class="drag-handle" id="drag-'+esc(p.id)+'" draggable="true" data-drag-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'" aria-label="Reorder '+esc(p.label||displayName(p.reagent))+'; drag or use up and down arrows" title="Drag to reorder · Up/Down keys">⋮⋮</button><span class="order-index">'+(i+1)+'</span></div><div class="saved-plan-info"><div class="saved-plan-title">'+dot(p.reagent)+reagentLink('<strong>'+esc(p.label||displayName(p.reagent))+'</strong>')+'</div><div class="muted">'+(p.label?reagentLink(esc(displayName(p.reagent)))+' · ':'')+fmt(p.amount)+' u · '+esc(p.route.label)+' · '+(p.dispenser?'Dispenser allowed':'No dispenser')+'</div>'+(!exists||stale?'<div class="conditions">'+(!exists?'Reagent missing from current data':'Saved route unavailable; review before using')+'</div>':'')+'</div><div class="saved-plan-actions">'+(exists?navLink(savedHref(f.id,p.id),'data-open-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'" class="small-btn primary"','Open planner'):'<button class="small-btn primary" disabled>Open planner</button>')+'<button class="small-btn" data-remove-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'">Remove</button></div></article>';
+  return '<article class="saved-plan '+(lastOpened?.folder===f.id&&lastOpened?.id===p.id?'last-opened':'')+'" id="saved-row-'+esc(p.id)+'" data-saved-row="'+esc(p.id)+'" data-row-folder="'+esc(f.id)+'"><div class="plan-order"><button class="drag-handle" id="drag-'+esc(p.id)+'" draggable="true" data-drag-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'" aria-label="Reorder '+esc(p.label||displayName(p.reagent))+'; drag or use up and down arrows" title="Drag to reorder · Up/Down keys">⋮⋮</button><span class="order-index">'+(i+1)+'</span></div><div class="saved-plan-info"><div class="saved-plan-title">'+dot(p.reagent)+reagentLink('<strong>'+esc(p.label||displayName(p.reagent))+'</strong>')+'</div><div class="muted">'+(p.label?reagentLink(esc(displayName(p.reagent)))+' · ':'')+(p.amount===0?'Reference only':fmt(p.amount)+' u')+' · '+esc(p.route.label)+' · '+(p.dispenser?'Dispenser allowed':'No dispenser')+'</div>'+(!exists||stale?'<div class="conditions">'+(!exists?'Reagent missing from current data':'Saved route unavailable; review before using')+'</div>':'')+'</div><div class="saved-plan-actions">'+(exists?navLink(savedHref(f.id,p.id),'data-open-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'" class="small-btn primary"','Open planner'):'<button class="small-btn primary" disabled>Open planner</button>')+'<button class="small-btn" data-remove-plan="'+esc(p.id)+'" data-plan-folder="'+esc(f.id)+'">Remove</button></div></article>';
  }).join('')||'<div class="empty">No plans in this folder yet. Open a reagent in the synthesis planner and choose Save to folder.</div>';
  return '<div class="saved-heading"><div><h1>Saved plans</h1><p class="muted">Organize your chemistry loadouts and reopen them with the same planner settings.</p></div><div class="saved-plan-actions"><button class="small-btn" id="exportSaved">Export backup</button><label class="small-btn import-button" for="importSaved">Import backup</label><input type="file" accept=".json,application/json" id="importSaved" class="visually-hidden"></div></div>'+
  (savedNotice?'<div class="save-notice" role="status">'+esc(savedNotice)+'</div>':'')+(storageWarning?'<div class="conditions">'+esc(storageWarning)+'</div>':'')+
@@ -369,8 +370,8 @@ function handleSavedClick(b){
   if(b.id==='commitSavedPlan'){
    const id=$('saveFolder').value;let f;
    // Validate settings before creating a new folder, so an invalid plan leaves no empty folder.
-   const a=Number($('desiredAmount').value);if(!Number.isFinite(a)||a<=0)throw Error('Enter a positive target quantity.');
-   routeSnapshot(selected,$('route').value);P.practicalPlan(selected,a,$('route').value,$('dispenserToggle').checked);
+   const a=Number($('desiredAmount').value);if(!Number.isFinite(a)||a<0||a>1000000)throw Error('Enter a target quantity between 0 and 1,000,000 u.');
+   routeSnapshot(selected,$('route').value);if(a>0)P.practicalPlan(selected,a,$('route').value,$('dispenserToggle').checked);
    f=id==='new'?addFolder($('saveNewFolder').value):folderById(id);
    if(!f)throw Error('Choose a folder.');
    savePlanToFolder(f,$('savePlanLabel').value);render();return true;
@@ -1079,7 +1080,7 @@ let batchVessel='Jug';
 try{const stored=window.localStorage.getItem(BATCH_VESSEL_KEY);if(Object.hasOwn(P.machine.containers,stored))batchVessel=stored}catch(e){}
 function readTargetAmount(){
  const n=Number($('desiredAmount').value);
- if(Number.isFinite(n)&&n>0){const valid=Math.ceil(n-1e-8);$('desiredAmount').value=valid;return valid}
+ if(Number.isFinite(n)&&n>=0){const valid=Math.max(0,Math.ceil(n-1e-8));$('desiredAmount').value=valid;return valid}
  return n;
 }
 function batchContainerName(id){return id==='LargeBeaker'?'Large beaker':'Jug'}
@@ -1112,7 +1113,7 @@ function batchDetails(step){
 function synth(r){
  const options=P.routes(r.id),direct=P.sourceOptions(r.id);
  const option=(id,label)=>'<option value="'+esc(id)+'" '+(recipe===id?'selected':'')+'>'+esc(label)+'</option>';
- return savedPlannerNav()+hero(r)+'<div class="planner-controls"><div class="control"><label for="desiredAmount">Target quantity (u)</label><input id="desiredAmount" type="number" min="1" max="1000000" step="1" value="'+amount+'"></div><div class="control"><label for="route">Production route</label><select id="route">'+option('','Automatic')+(P.base.has(r.id)?option('dispenser',r.id==='Water'?'Water supply':'Chemical dispenser'):'')+(options.length?'<optgroup label="Reactions">'+options.map(x=>option(x.id,title(x.id)+(x.equipment.length?' · '+x.equipment.join(', '):''))).join('')+'</optgroup>':'')+(direct.length?'<optgroup label="Direct sources">'+direct.map((x,i)=>option('source:'+i,x.method+' · '+x.name)).join('')+'</optgroup>':'')+'</select></div><button class="primary" id="calculate">Calculate</button></div><label class="dispenser-toggle"><input id="dispenserToggle" type="checkbox" '+(useDispenser?'checked':'')+'> Use chemical dispenser when available</label>'+ '<div class="batch-settings"><label for="batchVessel">Mixing container</label><select id="batchVessel">'+Object.entries(P.machine.containers).map(([id,cap])=>'<option value="'+esc(id)+'" '+(id===batchVessel?'selected':'')+'>'+esc(batchContainerName(id))+' ('+cap+' u)</option>').join('')+'</select></div><div id="batchRecommendations"></div>'+renderSavePanel()+plannerLabel(r)+'<div id="plan"></div>';
+ return savedPlannerNav()+hero(r)+'<div class="planner-controls"><div class="control"><label for="desiredAmount">Target quantity (u)</label><input id="desiredAmount" title="Use 0 for a reference-only plan" type="number" min="0" max="1000000" step="1" value="'+amount+'"></div><div class="control"><label for="route">Production route</label><select id="route">'+option('','Automatic')+(P.base.has(r.id)?option('dispenser',r.id==='Water'?'Water supply':'Chemical dispenser'):'')+(options.length?'<optgroup label="Reactions">'+options.map(x=>option(x.id,title(x.id)+(x.equipment.length?' · '+x.equipment.join(', '):''))).join('')+'</optgroup>':'')+(direct.length?'<optgroup label="Direct sources">'+direct.map((x,i)=>option('source:'+i,x.method+' · '+x.name)).join('')+'</optgroup>':'')+'</select></div><button class="primary" id="calculate">Calculate</button></div><label class="dispenser-toggle"><input id="dispenserToggle" type="checkbox" '+(useDispenser?'checked':'')+'> Use chemical dispenser when available</label>'+ '<div class="batch-settings"><label for="batchVessel">Mixing container</label><select id="batchVessel">'+Object.entries(P.machine.containers).map(([id,cap])=>'<option value="'+esc(id)+'" '+(id===batchVessel?'selected':'')+'>'+esc(batchContainerName(id))+' ('+cap+' u)</option>').join('')+'</select></div><div id="batchRecommendations"></div>'+renderSavePanel()+plannerLabel(r)+'<div id="plan"></div>';
 }
 function acquisitionCard(a){
  const s=a.source;
@@ -1128,6 +1129,7 @@ function acquisitionCard(a){
  return '<div class="source-row" data-acquisition="'+esc(a.id)+'"><div><strong>'+esc(s.method)+'</strong><div class="muted">'+esc(s.method==='Chemical dispenser'||s.method==='Water supply'||s.method==='External'?name(a.id):s.name)+'</div><div class="muted">'+esc(qty)+'</div>'+((s.entity&&s.method!=='External')?locationsFor(s):'')+(s.mixture&&Object.keys(s.mixture).length>1?'<div class="conditions">Mixed output · separate required reagent</div>':'')+'</div><span class="amount">'+fmt(a.amount)+' u</span></div>';
 }
 function drawPlan(){
+ if(amount===0){$('batchRecommendations').innerHTML='';$('plan').innerHTML='<div class="card"><strong>Reference only</strong><p class="muted">Save this reagent with 0 u to keep it in a folder without affecting totals. Enter a positive target quantity to calculate synthesis.</p></div>';return}
  try{
  const plan=P.practicalPlan(selected,amount,recipe,useDispenser);
  $('batchRecommendations').innerHTML=recommendedTargets(plan);
