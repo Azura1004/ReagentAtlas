@@ -81,3 +81,25 @@ The lab exporter reads the dispenser and ChemMaster amount enums and inherited l
 Recipe cards and synthesis steps flag potential competing reactions whose required reagents are contained in the intended ingredients and/or products, under compatible mixing categories. The detector distinguishes a precursor reacting before all ingredients are added from a newly formed product reacting with leftover ingredients. It checks temperature ranges, the engine's priority order (higher priority, fewer products, then prototype ID), and quantized thresholds for each listed batch. Where the overlap supports a last-ingredient strategy, the planner shows which reagent to prepare separately and transfer all at once, with the exact amount per batch. Complete each batch in an empty container and do not add further reagents to already finished product. A single-transfer order is not a guarantee when a competing recipe takes precedence or can consume a retained catalyst or product.
 
 This is a conservative overlap detector, not a reaction simulator: it does not model arbitrary contamination, multi-stage side-reaction cascades, thermal energy, actual dispenser operation, or extension/event-specific behavior. Warnings are generated from the currently exported game data, not a manually maintained warning list.
+
+## Chemistry profiles
+
+WizDen is the default. The profile selector remembers the choice on this browser. URLs carry the profile in the query string. Older hash-only bookmarks and untagged save exports belong to WizDen. Saved folders, pills, labels and preferences use separate storage per profile.
+
+### Refreshing RMC14
+
+From the Atlas directory, with Python 3 and Node installed, run the following commands with a fresh checkout or reuse a clean checkout at the desired revision.
+
+```sh
+git clone --depth 1 --branch master --filter=blob:none --sparse https://github.com/RMC-14/RMC-14.git ../RMC-14
+git -C ../RMC-14 sparse-checkout set Resources/Prototypes Resources/Locale/en-US Content.Shared/_RMC14/Chemistry
+python generate_rmc.py ../RMC-14
+node test-rmc.js
+node test.js
+```
+
+The generated metadata records the checkout branch, commit and date. Source links pin that commit. The public publish workflow permits manual dispatch, so this snapshot cannot establish the live server revision. The existing first-of-month refresh includes both profiles in one review PR.
+
+The importer shares the prototype parser with WizDen. RMCReagentSystem and ChemicalReactionSystem enumerate the full registries, while CMPrototypeExtensions also supports filtered listings. Atlas resolves shared parents, starts with RMC definitions, flagged reagents, recipe references, dispenser stock and entity solutions, then follows reachable shared reactions. Shared source and equipment routes are excluded where RMC equipment is unverified. This static approximation cannot establish per-map availability. Sources cover explicit grinders and selected bottles, tanks and beakers. Item crafting, runtime research, special dispenser networks, energy costs and map inventories are outside this index.
+
+RMC14 uses its own recipe coefficients, effect levels, overdose thresholds, fixed-point rates and pill prototypes. Batches use one standard bottle and the ChemMaster buffer. Patient modifiers, conditional boosts, exact absorption, temperature transfer and automatic reuse of returned products are outside the calculation. Review the linked prototypes and effect code when these matter. WizDen-specific presets, equipment and shortcut advice elsewhere in this document apply only to WizDen.

@@ -1,4 +1,6 @@
 const D=window.CHEM_DATA,R=D.reagents,P=makePlanner(D),$=id=>document.getElementById(id);
+const profile=D.meta.profile||'wizden',isRmc=profile==='rmc14';
+const storageKey=key=>isRmc?'rmc14.'+key:key;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const title=x=>String(x).replace(/([a-z])([A-Z])/g,'$1 $2');
 const fmt=x=>Number(x).toLocaleString('en-US',{maximumFractionDigits:3});
@@ -17,11 +19,12 @@ const nativeNav=e=>Boolean(e&&(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.but
 const link=id=>navLink(catalogHref(id,preferredTab(id,mode==='catalog'?tab:'overview')),'class="link" data-chem="'+esc(id)+'"',esc(name(id)));
 const row=(id,n,extra='')=>'<div class="row"><span class="name">'+dot(id)+link(id)+'</span><span class="amount">'+fmt(n)+' u'+extra+'</span></div>';
 const raw=(details)=>'<details><summary>Prototype fields</summary><pre>'+esc(details.join('\n'))+'</pre></details>';
-let selected=R.Bicaridine?'Bicaridine':Object.keys(R)[0],mode='catalog',tab='overview',amount=90,recipe='',query='',group='All categories',useDispenser=true;
-const SAVED_KEY='reagent-atlas.saved-plans.v1';
+let selected=isRmc?'CMBicaridine':R.Bicaridine?'Bicaridine':Object.keys(R)[0],mode='catalog',tab='overview',amount=90,recipe='',query='',group='All categories',useDispenser=true;
+const SAVED_KEY=storageKey('reagent-atlas.saved-plans.v1');
 let savedFolders=[],activeFolder='',savedNotice='',storageWarning='',savePanel=false,deleteFolderPending='',openedPlan=null,routeWarning='';
 function uniqueId(){return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12)}
 function validSaved(data){
+ if((data?.profile||'wizden')!==profile)throw Error('Switch to the matching profile before importing these plans.');
  if(!data||data.version!==1||!Array.isArray(data.folders))throw Error('Not a valid Reagent Atlas saved-plans file.');
  const ids=new Set(),result=[];
  for(const f of data.folders){
@@ -43,7 +46,7 @@ try{
 }catch(e){storageWarning='Browser storage is unavailable or could not be read. Export a backup to keep your plans.'}
 activeFolder=savedFolders[0]?.id||'';
 function persistSaved(){
- try{window.localStorage.setItem(SAVED_KEY,JSON.stringify({version:1,folders:savedFolders}));storageWarning=''}
+ try{window.localStorage.setItem(SAVED_KEY,JSON.stringify({version:1,...(isRmc?{profile}:{}),folders:savedFolders}));storageWarning=''}
  catch(e){storageWarning='Plans are in memory only. Export a backup before closing this page.'}
 }
 function folderById(id){return savedFolders.find(f=>f.id===id)}
@@ -392,7 +395,7 @@ function handleSavedClick(b){
   if(b.dataset.openPlan){openSaved(b.dataset.planFolder,b.dataset.openPlan);return true}
   if(b.dataset.removePlan){const f=folderById(b.dataset.planFolder);if(f){f.plans=f.plans.filter(p=>p.id!==b.dataset.removePlan);persistSaved();savedNotice='Plan removed.';render()}return true}
   if(b.id==='exportSaved'){
-   const blob=new Blob([JSON.stringify({version:1,folders:savedFolders},null,2)],{type:'application/json'});
+   const blob=new Blob([JSON.stringify({version:1,...(isRmc?{profile}:{}),folders:savedFolders},null,2)],{type:'application/json'});
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ReagentAtlas-saved-plans.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return true
   }
  }catch(e){
@@ -422,7 +425,32 @@ async function importSaved(file){
 const all=Object.values(R).sort((a,b)=>a.name.localeCompare(b.name));
 const groups=[...new Set(all.map(r=>r.group))].sort((a,b)=>Number(a==='Other')-Number(b==='Other')||a.localeCompare(b,'en'));
 $('category').innerHTML=['All categories',...groups].map(g=>'<option>'+esc(g)+'</option>').join('');
-$('revision').textContent='Source '+D.meta.commit+' · '+D.meta.date+(D.meta.dirty?' · local edits':'');
+$('revision').textContent='Source '+(isRmc?D.meta.branch+' ':'')+D.meta.commit.slice(0,8)+(D.meta.dirty?' *':'');
+function gameSource(path,label){
+ return '<a target="_blank" rel="noopener noreferrer" href="https://github.com/RMC-14/RMC-14/blob/'+esc(D.meta.commit)+'/'+esc(path)+'">'+esc(label)+'</a>';
+}
+function rmcDose(r,dose){
+ const m=Object.values(r.metabolism)[0];
+ const parts=[];
+ if(m?.effects.some(e=>e.type==='Intravenous')){
+  if(dose)return 'IV only. No absorption from pills.';
+  parts.push('IV only. No absorption from pills.');
+ }
+ if(m?.effects.some(e=>e.type==='Cryometabolizing'))parts.push('Only metabolizes below 210 K');
+ if(m?.declaredRate)parts.push('Prototype '+m.declaredRate+'u, truncated to hundredths by FixedPoint2');
+ if(dose && m?.rate>0)parts.push(fmt(dose/m.rate)+' s at base rate');
+ if(r.overdose!=null)parts.push('OD at '+fmt(r.overdose)+'u'+(dose?' ('+Math.ceil(r.overdose/dose)+' pills)':''));
+ if(r.criticalOverdose!=null)parts.push('Critical OD at '+fmt(r.criticalOverdose)+'u'+(dose?' ('+Math.ceil(r.criticalOverdose/dose)+' pills)':''));
+ return parts.join(' / ');
+}
+function recipeNotes(r){
+ if(!isRmc)return '';
+ const notes=[gameSource(r.source,'Recipe source')];
+ if(!r.quantized&&Object.values(r.reactants).some(v=>v.catalyst))notes.push('Any positive catalyst amount works. The plan reserves the listed quantity once.');
+ if(Object.keys(r.products).some(k=>r.reactants[k]))notes.push('Gross inputs shown. Returned reagent can be reused manually. Repeated reactions and recovery are not simulated.');
+ if(r.equipment.length)notes.push('Mixer availability depends on equipment in the round.');
+ return '<p class="muted">'+notes.join(' &middot; ')+'</p>';
+}
 $('search').addEventListener('input',e=>{query=e.target.value;renderList()});
 $('category').addEventListener('change',e=>{group=e.target.value;renderList()});
 function handleNavAction(e,fn){if(nativeNav(e))return;e?.preventDefault?.();fn()}
@@ -451,7 +479,7 @@ function renderList(){
 }
 function damageEntries(e){
  const d=e.fields?.damage||{};
- return Object.entries(e.type==='HealthChange'?(d.types||{}):d).filter(([,n])=>typeof n==='number'&&n!==0);
+ return Object.entries(e.type==='HealthChange'?(isRmc?{...d.groups,...d.types}:(d.types||{})):d).filter(([,n])=>typeof n==='number'&&n!==0);
 }
 function isDamageEffect(e){return e.type==='HealthChange'||e.type==='EvenHealthChange'||e.type==='DistributedHealthChange'}
 function conditionRange(min,max,format){
@@ -465,6 +493,12 @@ function conditionText(c,context={}){
  const f=c.fields||{},number=n=>fmt(n),asList=v=>(Array.isArray(v)?v:[v]).filter(Boolean).map(title).join(', ');
  let output='';
  switch(c.type){
+  case 'ReagentThreshold':
+   output=(f.reagent?link(f.reagent):'This reagent')+': '+esc(conditionRange(f.min,f.max,n=>fmt(n)+' u')||'any amount');break;
+  case 'OrganType':
+   output=(f.shouldHave===false?'Excludes ':'Requires ')+esc(title(f.type))+' metabolism';break;
+  case 'Temperature':
+   output='Patient temperature: '+esc(conditionRange(f.min,f.max,temperature));break;
   case 'ReagentCondition':
    output=link(f.reagent)+': '+esc(conditionRange(f.min,f.max,n=>fmt(n)+' u')||'any amount');break;
   case 'TemperatureCondition':
@@ -487,12 +521,12 @@ function conditionText(c,context={}){
  return f.inverted?'Not ('+output+')':output;
 }
 function effect(e,context={}){
- const f=e.fields||{},rate=context.rate,cycle=typeof rate==='number'?' per '+fmt(rate)+' u metabolized':' at full effect scale';
+ const f=e.fields||{},rate=context.rate,cycle=isRmc&&typeof rate==='number'?' per second':typeof rate==='number'?' per '+fmt(rate)+' u metabolized':' at full effect scale';
  let output='';
  if(isDamageEffect(e)){
   output=damageEntries(e).map(([k,n])=>{
-   const healing=n<0,group=e.type!=='HealthChange',types=group?D.damageGroups?.[k]:null;
-   let line='<div class="'+(healing?'green':'red')+'">'+(healing?'Heals ':'Deals ')+fmt(Math.abs(n))+(group?' total ':' ')+esc(title(k))+' damage'+esc(cycle)+'</div>';
+   const healing=n<0,group=e.type!=='HealthChange'||(isRmc&&Object.hasOwn(f.damage?.groups||{},k)),types=group?D.damageGroups?.[k]:null;
+   let line='<div class="'+(healing?'green':'red')+'">'+(healing?'Heals ':'Deals ')+fmt(isRmc?Math.trunc(Math.abs(n)*100+0.00001)/100:Math.abs(n))+(group?' total ':' ')+esc(title(k))+' damage'+esc(cycle)+'</div>';
    if(types?.length){
     if(e.type==='EvenHealthChange'&&healing){
      line+='<div class="damage-members">'+types.map(t=>'<span>'+esc(title(t))+' <strong>≈ '+fmt(Math.abs(n)/types.length)+'</strong></span>').join('')+'</div><div class="muted">Equal share if all listed types need healing; unused healing is redistributed up to the total.</div>';
@@ -511,7 +545,7 @@ function effect(e,context={}){
  }else if(e.type==='ModifyStatusEffect'||e.type==='GenericStatusEffect'||e.type==='ModifyKnockdown'){
   const id=f.effectProto||f.key||(e.type==='ModifyKnockdown'?'Knockdown':'Status effect');
   output='<div>'+esc(({Add:'Adds',Remove:'Removes',Update:'Updates',Set:'Sets'})[f.type]||'Modifies')+' '+esc(title(id.replace(/^StatusEffect/,'')))+(typeof f.time==='number'?' · '+fmt(f.time)+' s':'')+'</div>';
- }else if(e.type==='MovementSpeedModifier'){
+ }else if(e.type==='MovementSpeedModifier'||(isRmc&&e.type==='MovespeedModifier')){
   output='<div>'+[f.walkSpeedModifier!=null?'Walking speed ×'+fmt(f.walkSpeedModifier):'',f.sprintSpeedModifier!=null?'Sprinting speed ×'+fmt(f.sprintSpeedModifier):''].filter(Boolean).join(' · ')+(typeof f.duration==='number'?' · '+fmt(f.duration)+' s':'')+'</div>';
  }else if(e.type==='ModifyBloodLevel'&&typeof f.amount==='number'){
   output='<div>'+(f.amount<0?'Reduces':'Restores')+' blood level by '+fmt(Math.abs(f.amount))+esc(cycle)+'</div>';
@@ -524,6 +558,18 @@ function effect(e,context={}){
  }else if(e.type==='Vomit')output='<div>Causes vomiting.</div>';
  else if(e.type==='Jitter')output='<div>Causes jittering.</div>';
  else if(e.type==='Drunk')output='<div>Causes drunkenness'+(typeof f.boozePower==='number'?' (power '+fmt(f.boozePower)+')':'')+'.</div>';
+ if(isRmc){
+  if(e.type==='ChemVomit')output=f.probability===0?'<div>No vomiting at this probability.</div>':'<div>Causes vomiting.</div>';
+  if(e.type==='ChemHealEyeDamage')output='<div class="green">Heals '+fmt(Math.abs(f.amount??-1))+' eye damage per full cycle.</div>';
+  if(e.type==='SatiateThirst')output='<div>Hydration change per cycle: '+fmt(f.factor??3)+'</div>';
+  if(e.type==='SatiateHunger')output='<div>Hunger change per unit processed: '+fmt(f.factor??3)+'</div>';
+  if(e.type==='Oxygenate')output='<div>Oxygenation factor: '+fmt(f.factor??1)+'</div>';
+  if(e.type==='PopupMessage')output='<div>Displays an in-game message.</div>';
+  if(e.type==='FlammableReaction')output='<div>Applies a flammability multiplier of '+fmt(f.multiplier??0.05)+'.</div>';
+  if(e.type==='Emote')output='<div>Triggers '+esc(title(f.emote))+'</div>';
+  if(e.type==='CureZombieInfection')output='<div>Cures zombie infection.'+(f.innoculate?' Also provides inoculation.':'')+'</div>';
+  if(e.type==='CauseZombieInfection')output='<div>Causes zombie infection.</div>';
+ }
  const cond=(e.conditions||[]).map(c=>conditionText(c,context));
  if(typeof f.minScale==='number'&&f.minScale>0)cond.push('Requires effect scale ≥ '+fmt(f.minScale));
  const prob=typeof f.probability==='number'&&f.probability<1?' · '+fmt(f.probability*100)+'% chance':'';
@@ -581,7 +627,7 @@ function mixingWarnings(r,step=null){
  return '<aside class="mixing-warning"><div class="mixing-warning-title">Mixing caution'+(onPath.length?'':' — temperature')+'</div>'+instruction+cards+'<div class="muted mixing-footnote">Potential reactions from the game prototypes; assumes pure inputs and the listed mixing equipment.</div></aside>';
 }
 function reactionCard(r){
- return '<article class="card"><div class="head"><h3>'+esc(title(r.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">Reactants</div>'+Object.entries(r.reactants).map(([k,v])=>row(k,v.amount,v.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Products</div>'+(Object.entries(r.products).map(([k,v])=>row(k,v)).join('')||'<p class="muted">No reagent output</p>')+'</div></div>'+conditions(r)+mixingWarnings(r)+(r.effects.length?'<details><summary>Reaction effects</summary>'+r.effects.map(effect).join('')+'</details>':'')+'</article>';
+ return '<article class="card"><div class="head"><h3>'+esc(title(r.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">Reactants</div>'+Object.entries(r.reactants).map(([k,v])=>row(k,v.amount,v.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Products</div>'+(Object.entries(r.products).map(([k,v])=>row(k,v)).join('')||'<p class="muted">No reagent output</p>')+'</div></div>'+conditions(r)+recipeNotes(r)+mixingWarnings(r)+(r.effects.length?'<details><summary>Reaction effects</summary>'+r.effects.map(effect).join('')+'</details>':'')+'</article>';
 }
 function itemQuantity(x){
  const units=n=>fmt(n)+(n===1?' unit':' units');
@@ -596,7 +642,7 @@ function itemRecipeCard(r){
  return '<article class="card"><div class="head"><h3>'+esc(r.output.name)+'</h3><span class="chip">'+esc(r.kind)+(r.time?' · '+fmt(r.time)+' s':'')+'</span></div><div class="recipe"><div><div class="eyebrow">'+(r.construction?'Required reagent':r.requirement?'Required reagent in food':'Reagents')+'</div>'+Object.entries(r.reagents).map(([id,n])=>r.requirement?reqRow(id,n):row(id,n)).join('')+(r.inputs.length?'<div class="eyebrow">Other ingredients</div>'+r.inputs.map(itemRow).join(''):'')+'</div><div class="arrow">→</div><div><div class="eyebrow">'+(r.construction?'Construction graph':'Result')+'</div>'+(r.construction?'<div class="row"><span class="name">'+esc(r.output.name)+'</span></div>':itemRow(r.output))+'</div></div>'+((r.conditions||[]).length?'<div class="muted">'+r.conditions.map(esc).join('<br>')+'</div>':'')+(r.secret?'<p class="muted">Secret recipe</p>':'')+'<details><summary>Game source</summary><div class="source-line">'+esc(r.source)+' · '+esc(r.id)+'</div></details></article>';
 }
 function hero(r){
- return '<div class="eyebrow">'+esc(r.group)+' / '+esc(r.id)+'</div><div class="hero"><div class="swatch" style="background:'+color(r.id)+'"></div><div><h1>'+esc(r.name)+'</h1><p>'+esc(r.description||'No localized description available.')+'</p></div></div><div class="meta">'+(r.physical?'<span class="chip">'+esc(r.physical)+'</span>':'')+'<span class="chip">'+esc(color(r.id))+'</span>'+(D.dispenser.includes(r.id)?'<span class="chip">Chem dispenser</span>':'')+(mode==='catalog'?('<a data-atlas-nav href="'+esc(plannerHref(r.id,amount,recipe,useDispenser))+'" class="primary spacer" id="openPlanner">'+(P.routes(r.id).length?'Plan synthesis →':'Open planner →')+'</a>'):'<a data-atlas-nav href="'+esc(catalogHref(r.id,tab))+'" class="spacer" id="openCatalog">View reagent</a>')+'</div>';
+ return '<div class="eyebrow">'+esc(r.group)+' / '+esc(r.id)+(isRmc?' / '+gameSource(r.source,'Prototype'):'')+'</div><div class="hero"><div class="swatch" style="background:'+color(r.id)+'"></div><div><h1>'+esc(r.name)+'</h1><p>'+esc(r.description||'No localized description available.')+'</p></div></div><div class="meta">'+(r.physical?'<span class="chip">'+esc(r.physical)+'</span>':'')+'<span class="chip">'+esc(color(r.id))+'</span>'+(D.dispenser.includes(r.id)?'<span class="chip">Chem dispenser</span>':'')+(mode==='catalog'?('<a data-atlas-nav href="'+esc(plannerHref(r.id,amount,recipe,useDispenser))+'" class="primary spacer" id="openPlanner">'+(P.routes(r.id).length?'Plan synthesis →':'Open planner →')+'</a>'):'<a data-atlas-nav href="'+esc(catalogHref(r.id,tab))+'" class="spacer" id="openCatalog">View reagent</a>')+'</div>';
 }
 function locationsFor(s){
  const routes=D.locations?.[s.entity]||[];
@@ -612,7 +658,7 @@ function catalog(r){
  let body='';
  if(tab==='overview'){
   const entries=Object.entries(r.metabolism);
-  body='<section class="section"><h2>Metabolism</h2>'+(r.worksOnTheDead?'<div class="metabolism-note">Works on dead patients</div>':'')+(entries.length?'<div class="cards">'+entries.map(([g,m])=>'<article class="card"><div class="head"><h3>'+esc(title(g))+'</h3><span class="chip">'+fmt(m.rate)+' u/cycle</span></div>'+doseSummary(r,m)+'<div class="muted cycle-note">Normal cycle: 1 second. Actual rate can vary by patient.</div>'+m.effects.map(e=>effect(e,{rate:m.rate})).join('')+(Object.keys(m.metabolites).length?'<h3>Metabolites</h3>'+Object.entries(m.metabolites).map(([k,v])=>row(k,v)).join(''):'')+'</article>').join('')+'</div>':'<div class="empty">No metabolism defined in reagent prototype.</div>')+'</section>';
+  body='<section class="section"><h2>Metabolism</h2>'+(r.worksOnTheDead?'<div class="metabolism-note">Works on dead patients</div>':'')+(entries.length?'<div class="cards">'+entries.map(([g,m])=>'<article class="card"><div class="head"><h3>'+esc(title(g))+'</h3><span class="chip">'+fmt(m.rate)+' u/cycle</span></div>'+(isRmc?rmcMetabolism(r,m):doseSummary(r,m)+'<div class="muted cycle-note">Normal cycle: 1 second. Actual rate can vary by patient.</div>'+m.effects.map(e=>effect(e,{rate:m.rate})).join(''))+(Object.keys(m.metabolites).length?'<h3>Metabolites</h3>'+Object.entries(m.metabolites).map(([k,v])=>row(k,v)).join(''):'')+'</article>').join('')+'</div>':'<div class="empty">No metabolism defined in reagent prototype.</div>')+'</section>';
   if(r.plants.length)body+='<section class="section"><h2>Plant metabolism</h2><div class="card">'+r.plants.map(effect).join('')+'</div></section>';
   if(r.reactive||r.tiles.length)body+='<section class="section"><h2>Contact & tile effects</h2><div class="card">'+(r.reactive?'<pre>'+esc(r.reactive)+'</pre>':'')+r.tiles.map(effect).join('')+'</div></section>';
  }else if(tab==='recipes')body='<section><h2>Production reactions</h2>'+(recipes.length?'<div class="cards">'+recipes.map(reactionCard).join('')+'</div>':'<div class="empty">No chemical reaction produces this reagent.</div>')+'</section>';
@@ -631,7 +677,7 @@ function catalog(r){
  }
  return hero(r)+'<div class="tabs">'+tabs.map(([k,v])=>navLink(catalogHref(r.id,k),'class="'+(k===tab?'active':'')+'" data-tab="'+k+'"',esc(v))).join('')+'</div>'+body+'<div class="source-line">Prototype: '+esc(r.source)+' · '+esc(r.id)+'</div>';
 }
-const LABEL_LIMIT=50,LABEL_KEY='reagent-atlas.labels.v1',LABEL_CUSTOM_KEY='reagent-atlas.custom-labels.v1';
+const LABEL_LIMIT=isRmc?D.lab.labelLimit:50,LABEL_KEY=storageKey('reagent-atlas.labels.v1'),LABEL_CUSTOM_KEY=storageKey('reagent-atlas.custom-labels.v1');
 const LABEL_DEFAULT={dose:5,nameStyle:'short',damage:true,healing:true,od:true,notes:true,prefix:false,casing:'proper',separator:' | '};
 let labelPrefs={...LABEL_DEFAULT},labelQuery='',customLabels=Object.create(null),customLabelStorageOK=true;
 try{const stored=JSON.parse(window.localStorage.getItem(LABEL_KEY)||'null');if(stored)for(const k of Object.keys(LABEL_DEFAULT))if(typeof stored[k]===typeof LABEL_DEFAULT[k])labelPrefs[k]=stored[k]}catch(e){}
@@ -660,6 +706,14 @@ function labelCondition(c,r){
  return 'COND';
 }
 function labelStats(r,dose){
+ if(isRmc&&Object.keys(r.metabolism).length){
+  const {effects,rate}=Object.values(r.metabolism)[0];
+  return {heals:[],harm:[],notes:r.criticalOverdose?['Crit OD '+r.criticalOverdose]:[],
+   purposes:effects.map(e=>{
+    const model=rmcProperty(e,effects,r.id);
+    return model?.base.find(x=>x.n<0)?.type.toLowerCase()||model?.heading||title(e.type);
+   }),od:r.overdose??null,rate};
+ }
  const m=r.metabolism?.Bloodstream||r.metabolism?.Digestion,heals=[],harm=[],notes=[],purposes=[];
  if(!m)return {heals,harm,notes,purposes,od:null,rate:0};
  const rate=m.rate,add=(arr,v)=>{if(!arr.includes(v))arr.push(v)};
@@ -757,7 +811,7 @@ function labelControl(r){
  const l=effectiveLabel(r),id='label-'+r.id,len=l.value.length;
  return '<div class="label-copy"><input aria-label="'+esc(r.name)+' label (editable)" id="'+esc(id)+'" data-label-text="'+esc(r.id)+'" type="text" value="'+esc(l.value)+'" spellcheck="false" autocomplete="off"><button class="primary" data-copy-label="'+esc(r.id)+'" '+(len>LABEL_LIMIT||!len?'disabled':'')+'>Copy label</button></div><div class="label-feedback"><span id="'+esc(id)+'-count" class="'+(len>LABEL_LIMIT?'red':'muted')+'">'+len+'/'+LABEL_LIMIT+(len>LABEL_LIMIT?' - shorten before copying':l.compact?' - compacted to fit':'')+'</span><span id="'+esc(id)+'-status" role="status" class="green"></span></div><div class="label-custom-footer"><span id="'+esc(id)+'-kind" class="'+(l.custom?'green':'muted')+'">'+esc(customLabelDescription(r.id))+'</span><button class="link" id="'+esc(id)+'-reset" data-reset-custom-label="'+esc(r.id)+'" '+(l.custom?'':'hidden')+'>Restore generated label</button></div>';
 }
-const labelHelp='<p class="muted label-help">Manual edits are saved per reagent and shared with every planner. Format settings affect only automatically generated labels. Restore a custom label to resume automatic updates.</p><p class="muted label-help">50-character SS14 limit. Values are theoretical metabolism healing for the selected dose; group totals are shared across damage types (tot), ea = each. OD? means no direct damage threshold found, not proof of safety. Other effects may have earlier thresholds. NO MIX flags Razorium-producing combinations. Check metabolism for other effects and conditions.</p>';
+const labelHelp=isRmc?'<p class="muted label-help">RMC14 ChemMaster labels allow '+LABEL_LIMIT+' characters. OD and critical OD are in-body quantities. Effect names describe base properties. Check the reagent for conditions and modifiers.</p>':'<p class="muted label-help">Manual edits are saved per reagent and shared with every planner. Format settings affect only automatically generated labels. Restore a custom label to resume automatic updates.</p><p class="muted label-help">50-character SS14 limit. Values are theoretical metabolism healing for the selected dose; group totals are shared across damage types (tot), ea = each. OD? means no direct damage threshold found, not proof of safety. Other effects may have earlier thresholds. NO MIX flags Razorium-producing combinations. Check metabolism for other effects and conditions.</p>';
 function plannerLabel(r){
  const mix=[...new Set(D.reactions.filter(x=>x.products?.Razorium&&Object.hasOwn(x.reactants,r.id)).flatMap(x=>Object.keys(x.reactants).filter(id=>id!==r.id)))];
  const mixNote=mix.length?'<div class="conditions">Razorium risk: do not mix with '+mix.map(id=>esc(name(id))).join(', ')+'.</div>':'';
@@ -792,17 +846,18 @@ const pillPresets = [
  ['DEATH / Bleach', {Bleach:20}],
  ['DEATH / Unstable Mutagen', {UnstableMutagen:20}],
 ];
-const PILL_MAX=20,PILL_CANISTER=10,PILL_RECIPES_KEY='reagent-atlas.pill-recipes.v1';
-let pillRecipes=pillPresets.map(([name,ingredients,separate],preset)=>[name,{...ingredients},!!separate,{key:name,preset}]);
+const PILL_MAX=isRmc?D.lab.pillMax:20,PILL_CANISTER=isRmc?D.lab.bottleSize:10,PILL_RECIPES_KEY=storageKey('reagent-atlas.pill-recipes.v1');
+let pillRecipes=(isRmc?D.pills:pillPresets).map(([name,ingredients,separate],preset)=>[name,{...ingredients},!!separate,{key:name,preset}]);
 let pillEditor=null,pillDeletePending=false,pillNotice='';
 const pillWhole=n=>Math.round(n*100)/100===n;
 const pillTotal=ingredients=>Math.round(Object.values(ingredients).reduce((a,b)=>a+b,0)*100)/100;
 function pillIssue(ingredients){
  if(!Object.keys(ingredients).length)return 'Add at least one reagent.';
  if(Object.entries(ingredients).some(([id,n])=>!Object.hasOwn(R,id)||!Number.isFinite(n)||n<=0||!pillWhole(n)))return 'Use valid reagents and positive quantities with at most two decimal places.';
+ if(isRmc&&Object.keys(ingredients).some(id=>Object.values(R[id].metabolism).some(m=>m.effects.some(e=>e.type==='Intravenous'))))return 'IV-only reagents cannot be absorbed from pills in RMC14. See the reagent effects.';
  const total=pillTotal(ingredients);
  if(total>PILL_MAX)return 'A pill can hold at most '+PILL_MAX+'u. Remove '+fmt(total-PILL_MAX)+'u to fit.';
- if(!Number.isInteger(total))return 'The ChemMaster dosage must be a whole number of units.';
+ if(!isRmc&&!Number.isInteger(total))return 'The ChemMaster dosage must be a whole number of units.';
  return '';
 }
 try{
@@ -811,7 +866,7 @@ try{
 }catch(e){}
 function persistPillRecipes(){try{window.localStorage.setItem(PILL_RECIPES_KEY,JSON.stringify(pillRecipes));return true}catch(e){return false}}
 let pillRecipeIndex = 0;
-const PILL_COUNT_KEY='reagent-atlas.pill-count.v1';
+const PILL_COUNT_KEY=storageKey('reagent-atlas.pill-count.v1');
 const validPillCount=n=>Number.isInteger(n)&&n>=1&&n<=10000;
 let pillCount=6;
 try{
@@ -819,7 +874,7 @@ try{
  if(validPillCount(stored))pillCount=stored;
 }catch{}
 let pillBatchLimit = 6;
-const PILL_LABEL_KEY='reagent-atlas.pill-labels.v1';
+const PILL_LABEL_KEY=storageKey('reagent-atlas.pill-labels.v1');
 let pillLabels=Object.create(null);
 try{
  const stored=JSON.parse(window.localStorage.getItem(PILL_LABEL_KEY)||'null');
@@ -882,7 +937,7 @@ function suggestPillLabel(ingredients){
 }
 function defaultPillLabel(index=pillRecipeIndex){
  const [,ingredients,,meta]=pillRecipes[index];
- return Number.isInteger(meta.preset)&&pillEffectLabels[meta.preset]?pillEffectLabels[meta.preset]:suggestPillLabel(ingredients);
+ return !isRmc&&Number.isInteger(meta.preset)&&pillEffectLabels[meta.preset]?pillEffectLabels[meta.preset]:suggestPillLabel(ingredients);
 }
 function effectivePillLabel(){return Object.hasOwn(pillLabels,pillLabelKey())?pillLabels[pillLabelKey()]:defaultPillLabel()}
 function pillLabelControl(){
@@ -922,6 +977,15 @@ function pillResults(){
   const n=prepared??pillCount,extra=n-pillCount;
   return '<section id="pillReagentTotals"><h3>'+(prepared===null?'Total in requested pills':'Total reagents to prepare')+' ('+fmt(n*dosage)+'u)</h3>'+alphabeticalEntries(ingredients).map(([id,quantity])=>row(id,Math.round(quantity*n*100)/100)).join('')+(extra>0?'<p class="muted">Includes '+fmt(extra*dosage)+'u extra to keep ingredient transfers in whole units.</p>':'')+'</section>';
  };
+ if(isRmc){
+  const capacity=Math.min(PILL_CANISTER,Math.floor(D.lab.buffer/dosage));
+  const full=Math.floor(pillCount/capacity),rest=pillCount%capacity;
+  const batches=[[full,capacity],[1,rest]].filter(([copies,n])=>copies&&n)
+   .map(([copies,n])=>'<li>'+copies+' x '+n+' pills. Load per batch: '+amounts(n)+'.</li>').join('');
+  const doses=alphabeticalEntries(ingredients).map(([id,n])=>rmcDose(R[id],n)?'<p>'+link(id)+' / '+esc(rmcDose(R[id],n))+'</p>':'').join('');
+  return header+'<p>Use one empty '+PILL_CANISTER+'-slot bottle per batch. The '+gameSource('Content.Shared/_RMC14/Chemistry/ChemMaster/SharedRMCChemMasterSystem.cs','RMC ChemMaster')+' divides the entire '+D.lab.buffer+'u buffer equally. Clear leftovers first.</p><ul>'+batches+'</ul>'+warning+
+    (doses?'<h3>Per pill</h3>'+doses+'<p class="muted">Pill counts assume simultaneous full doses with no prior stock or clearance. Absorption, boosts and interactions can change outcomes.</p>':'')+totals();
+ }
  const note=separate?'<p><strong>Keep ingredients separate.</strong> Transfer ingredients individually into the ChemMaster buffer and print from there.</p>':'';
  const footer='<p class="muted">Use an empty pill canister for each batch. Set ChemMaster dosage to '+fmt(dosage)+'u and enter the count shown above.</p>';
  if(multiple>limit){
@@ -953,8 +1017,8 @@ function renderPillReagentMatches(){
 }
 function pillEditorView(){
  const e=pillEditor,total=pillTotal(e.ingredients),issue=pillIssue(e.ingredients),matches=pillReagentMatches();
- const rows=alphabeticalEntries(e.ingredients).map(([id,n])=>'<div class="pill-ingredient"><span>'+dot(id)+esc(displayName(id))+'</span><label class="pill-qty"><input type="number" min="0.01" max="20" step="0.01" data-pill-amount="'+esc(id)+'" aria-label="'+esc(name(id))+' units per pill" value="'+esc(n)+'"> u</label><button class="small-btn" data-remove-pill-ingredient="'+esc(id)+'">Remove</button></div>').join('');
- return '<div class="card pill-editor"><h2>'+(e.key?'Edit pill recipe':'Create pill recipe')+'</h2><label class="control"><span>Recipe name</span><input id="pillEditorName" maxlength="100" value="'+esc(e.name)+'" placeholder="e.g. Trauma support"></label><div class="pill-ingredients">'+(rows||'<p class="muted">No ingredients yet.</p>')+'</div><div class="pill-picker"><label class="control"><span>Find a reagent</span><input type="search" id="pillReagentSearch" placeholder="Search names, IDs." value="'+esc(e.search||'')+'" autocomplete="off"></label><div id="pillIngredientResults" class="muted" role="status">'+(matches.length?matches.length+' matching reagents':'No matching reagents.')+'</div><div class="pill-add"><select id="pillIngredientSelect" size="5" aria-label="Matching reagents" '+(!matches.length?'disabled':'')+'>'+pillReagentOptions(matches)+'</select><button id="pillAddIngredient" class="small-btn" '+(!matches.length?'disabled':'')+'>Add reagent</button></div></div><label class="pill-separate"><input id="pillEditorSeparate" type="checkbox" '+(e.separate?'checked':'')+'> Prepare ingredients separately in the buffer</label><p id="pillEditorTotal" class="'+(total>PILL_MAX?'red':'muted')+'">'+(Number.isFinite(total)?fmt(total):'--')+' / '+PILL_MAX+'u per pill</p><p id="pillEditorIssue" class="conditions" role="status">'+esc(issue)+'</p><p id="pillEditorSuggestion" class="muted">'+(issue?'':('Suggested label: '+esc(suggestPillLabel(e.ingredients))))+'</p><div class="pill-actions"><button id="pillSaveRecipe" class="primary" '+(issue||!e.name.trim()?'disabled':'')+'>Save recipe</button><button id="pillCancelEditor" class="small-btn">Cancel</button></div></div>';
+ const rows=alphabeticalEntries(e.ingredients).map(([id,n])=>'<div class="pill-ingredient"><span>'+dot(id)+esc(displayName(id))+'</span><label class="pill-qty"><input type="number" min="0.01" max="'+PILL_MAX+'" step="0.01" data-pill-amount="'+esc(id)+'" aria-label="'+esc(name(id))+' units per pill" value="'+esc(n)+'"> u</label><button class="small-btn" data-remove-pill-ingredient="'+esc(id)+'">Remove</button></div>').join('');
+ return '<div class="card pill-editor"><h2>'+(e.key?'Edit pill recipe':'Create pill recipe')+'</h2><label class="control"><span>Recipe name</span><input id="pillEditorName" maxlength="100" value="'+esc(e.name)+'" placeholder="e.g. Trauma support"></label><div class="pill-ingredients">'+(rows||'<p class="muted">No ingredients yet.</p>')+'</div><div class="pill-picker"><label class="control"><span>Find a reagent</span><input type="search" id="pillReagentSearch" placeholder="Search names, IDs." value="'+esc(e.search||'')+'" autocomplete="off"></label><div id="pillIngredientResults" class="muted" role="status">'+(matches.length?matches.length+' matching reagents':'No matching reagents.')+'</div><div class="pill-add"><select id="pillIngredientSelect" size="5" aria-label="Matching reagents" '+(!matches.length?'disabled':'')+'>'+pillReagentOptions(matches)+'</select><button id="pillAddIngredient" class="small-btn" '+(!matches.length?'disabled':'')+'>Add reagent</button></div></div><label class="pill-separate" '+(isRmc?'style="display:none"':'')+'><input id="pillEditorSeparate" type="checkbox" '+(e.separate?'checked':'')+'> Prepare ingredients separately in the buffer</label><p id="pillEditorTotal" class="'+(total>PILL_MAX?'red':'muted')+'">'+(Number.isFinite(total)?fmt(total):'--')+' / '+PILL_MAX+'u per pill</p><p id="pillEditorIssue" class="conditions" role="status">'+esc(issue)+'</p><p id="pillEditorSuggestion" class="muted">'+(issue?'':('Suggested label: '+esc(suggestPillLabel(e.ingredients))))+'</p><div class="pill-actions"><button id="pillSaveRecipe" class="primary" '+(issue||!e.name.trim()?'disabled':'')+'>Save recipe</button><button id="pillCancelEditor" class="small-btn">Cancel</button></div></div>';
 }
 function renderPillEditorStatus(){
  const total=pillTotal(pillEditor.ingredients),issue=pillIssue(pillEditor.ingredients);
@@ -969,7 +1033,7 @@ function pillsView(){
  const rows=alphabeticalEntries(ingredients).map(([id,n])=>row(id,n)).join('');
  return heading+(pillNotice?'<p class="conditions" role="status">'+esc(pillNotice)+'</p>':'')+
   '<div class="card"><div class="pill-selector"><label class="control"><span>Recipe</span><select id="pillRecipe">'+pillRecipes.map(([name],index)=>'<option value="'+index+'"'+(index===pillRecipeIndex?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label><div class="pill-actions"><button id="pillEditRecipe" class="small-btn">Edit recipe</button><button id="pillDeleteRecipe" class="small-btn">Delete recipe</button></div></div>'+(pillDeletePending?'<div class="conditions">Delete this pill recipe? <button id="pillConfirmDelete" class="small-btn">Delete</button> <button id="pillCancelDelete" class="small-btn">Cancel</button></div>':'')+
-  '<h3>Ingredients per pill ('+fmt(pillTotal(ingredients))+'u)</h3>'+rows+'<div class="pill-selector"><label class="control"><span>Number of pills</span><input id="pillCount" type="number" min="1" max="10000" step="1" value="'+pillCount+'"></label><label class="control"><span>Batch source</span><select id="pillSource"'+(separate?' disabled':'')+'><option value="6"'+(!separate&&pillBatchLimit===6?' selected':'')+'>'+cap+'u large beaker ('+pillBatchCapacity(ingredients)+' pills)</option><option value="10"'+(separate||pillBatchLimit===10?' selected':'')+'>ChemMaster buffer (10 pills per canister)</option></select></label></div></div>'+pillLabelControl()+'<div id="pillResults" class="card" aria-live="polite">'+pillResults()+'</div>';
+  '<h3>Ingredients per pill ('+fmt(pillTotal(ingredients))+'u)</h3>'+rows+'<div class="pill-selector"><label class="control"><span>Number of pills</span><input id="pillCount" type="number" min="1" max="10000" step="1" value="'+pillCount+'"></label><label class="control" '+(isRmc?'style="display:none"':'')+'><span>Batch source</span><select id="pillSource"'+(separate?' disabled':'')+'><option value="6"'+(!separate&&pillBatchLimit===6?' selected':'')+'>'+cap+'u large beaker ('+pillBatchCapacity(ingredients)+' pills)</option><option value="10"'+(separate||pillBatchLimit===10?' selected':'')+'>ChemMaster buffer (10 pills per canister)</option></select></label></div></div>'+pillLabelControl()+'<div id="pillResults" class="card" aria-live="polite">'+pillResults()+'</div>';
 }
 function handlePillClick(b){
  if(mode!=='pills')return false;
@@ -1083,7 +1147,7 @@ async function copyLabelField(input,status){
  status.textContent='Selected - press Ctrl+C';
 }
 
-const BATCH_VESSEL_KEY='reagent-atlas.batch-vessel.v1';
+const BATCH_VESSEL_KEY=storageKey('reagent-atlas.batch-vessel.v1');
 let batchVessel='Jug';
 try{const stored=window.localStorage.getItem(BATCH_VESSEL_KEY);if(Object.hasOwn(P.machine.containers,stored))batchVessel=stored}catch(e){}
 function readTargetAmount(){
@@ -1115,6 +1179,7 @@ function recommendedTargets(plan){
  return folderBatchSuggestion(plan)+'<div class="batch-recs"><h3>Recommended target quantities</h3><div class="batch-chips">'+options.map(x=>'<button class="small-btn '+(x.amount===amount?'selected':'')+'" data-target-amount="'+x.amount+'" title="'+esc(x.label)+'"><strong>'+fmt(x.amount)+' u</strong><span>'+esc(x.label)+'</span></button>').join('')+'</div><p class="muted">Suggested from the selected recipe and container capacity. Intermediate batches may leave extra reagents.</p></div>';
 }
 function heatingDetails(step){
+ if(isRmc)return step.reaction.minTemp?'<p class="conditions">Heat to the listed temperature. The 1u shortcut and heater compatibility are unverified for RMC14.</p>':'';
  const advice=P.heatingAdvice(step,P.machine.containers[batchVessel]);
  if(!advice)return '';
  const heading='<strong>1u heating trick</strong>';
@@ -1139,7 +1204,7 @@ function batchDetails(step){
 function synth(r){
  const options=P.routes(r.id),direct=P.sourceOptions(r.id);
  const option=(id,label)=>'<option value="'+esc(id)+'" '+(recipe===id?'selected':'')+'>'+esc(label)+'</option>';
- return savedPlannerNav()+hero(r)+'<div class="planner-controls"><div class="control"><label for="desiredAmount">Target quantity (u)</label><input id="desiredAmount" title="Use 0 for a reference-only plan" type="number" min="0" max="1000000" step="1" value="'+amount+'"></div><div class="control"><label for="route">Production route</label><select id="route">'+option('','Automatic')+(P.base.has(r.id)?option('dispenser',r.id==='Water'?'Water supply':'Chemical dispenser'):'')+(options.length?'<optgroup label="Reactions">'+options.map(x=>option(x.id,title(x.id)+(x.equipment.length?' · '+x.equipment.join(', '):''))).join('')+'</optgroup>':'')+(direct.length?'<optgroup label="Direct sources">'+direct.map((x,i)=>option('source:'+i,x.method+' · '+x.name)).join('')+'</optgroup>':'')+'</select></div><button class="primary" id="calculate">Calculate</button></div><label class="dispenser-toggle"><input id="dispenserToggle" type="checkbox" '+(useDispenser?'checked':'')+'> Use chemical dispenser when available</label>'+ '<div class="batch-settings"><label for="batchVessel">Mixing container</label><select id="batchVessel">'+Object.entries(P.machine.containers).map(([id,cap])=>'<option value="'+esc(id)+'" '+(id===batchVessel?'selected':'')+'>'+esc(batchContainerName(id))+' ('+cap+' u)</option>').join('')+'</select></div><div id="batchRecommendations"></div>'+renderSavePanel()+plannerLabel(r)+'<div id="plan"></div>';
+ return savedPlannerNav()+hero(r)+(isRmc?'<p class="muted">Standard '+gameSource('Content.Shared/_RMC14/Chemistry/RMCChemicalDispenserComponent.cs','dispenser')+' settings: '+D.lab.dispenserAmounts.join(', ')+'u. Split transfers as needed. Energy, special dispensers and map stock are not simulated.</p>':'')+'<div class="planner-controls"><div class="control"><label for="desiredAmount">Target quantity (u)</label><input id="desiredAmount" title="Use 0 for a reference-only plan" type="number" min="0" max="1000000" step="1" value="'+amount+'"></div><div class="control"><label for="route">Production route</label><select id="route">'+option('','Automatic')+(P.base.has(r.id)?option('dispenser',r.id==='Water'?'Water supply':'Chemical dispenser'):'')+(options.length?'<optgroup label="Reactions">'+options.map(x=>option(x.id,title(x.id)+(x.equipment.length?' · '+x.equipment.join(', '):''))).join('')+'</optgroup>':'')+(direct.length?'<optgroup label="Direct sources">'+direct.map((x,i)=>option('source:'+i,x.method+' · '+x.name)).join('')+'</optgroup>':'')+'</select></div><button class="primary" id="calculate">Calculate</button></div><label class="dispenser-toggle"><input id="dispenserToggle" type="checkbox" '+(useDispenser?'checked':'')+'> Use chemical dispenser when available</label>'+ '<div class="batch-settings"><label for="batchVessel">Mixing container</label><select id="batchVessel">'+Object.entries(P.machine.containers).map(([id,cap])=>'<option value="'+esc(id)+'" '+(id===batchVessel?'selected':'')+'>'+esc(batchContainerName(id))+' ('+cap+' u)</option>').join('')+'</select></div><div id="batchRecommendations"></div>'+renderSavePanel()+plannerLabel(r)+'<div id="plan"></div>';
 }
 function acquisitionCard(a){
  const s=a.source;
@@ -1160,7 +1225,7 @@ function drawPlan(){
  const plan=P.practicalPlan(selected,amount,recipe,useDispenser);
  $('batchRecommendations').innerHTML=recommendedTargets(plan);
  const stock=alphabeticalEntries(plan.stock);
- const steps=plan.steps.map((s,i)=>'<article class="card step"><div class="step-label"><span class="step-number">'+(i+1)+'</span><h3 style="margin:0">'+esc(title(s.reaction.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">'+(s.reaction.equipment.length?esc(s.reaction.equipment.join(', ')):'Mix')+'</div>'+alphabeticalChems(s.inputs).map(x=>row(x.id,x.amount,x.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Produces</div>'+alphabeticalChems(s.products).map(x=>row(x.id,x.amount)).join('')+'</div></div>'+conditions(s.reaction)+mixingWarnings(s.reaction,s)+batchDetails(s)+heatingDetails(s)+'</article>').join('');
+ const steps=plan.steps.map((s,i)=>'<article class="card step"><div class="step-label"><span class="step-number">'+(i+1)+'</span><h3 style="margin:0">'+esc(title(s.reaction.id))+'</h3></div><div class="recipe"><div><div class="eyebrow">'+(s.reaction.equipment.length?esc(s.reaction.equipment.join(', ')):'Mix')+'</div>'+alphabeticalChems(s.inputs).map(x=>row(x.id,x.amount,x.catalyst?' · catalyst':'')).join('')+'</div><div class="arrow">→</div><div><div class="eyebrow">Produces</div>'+alphabeticalChems(s.products).map(x=>row(x.id,x.amount)).join('')+'</div></div>'+conditions(s.reaction)+recipeNotes(s.reaction)+mixingWarnings(s.reaction,s)+batchDetails(s)+heatingDetails(s)+'</article>').join('');
  $('plan').innerHTML='<div class="plan-output"><strong>Planned output: '+fmt(plan.produced)+' u '+esc(name(selected))+'</strong>'+(plan.produced>amount+1e-8?'<span class="conditions"> (rounded up from '+fmt(amount)+' u for whole-unit inputs)</span> <button class="small-btn" data-target-amount="'+plan.produced+'">Use '+fmt(plan.produced)+' u as target</button>':'')+'<div class="muted">Whole-unit reagent inputs. Extra products are shown separately.</div></div><div class="planner-grid"><div><h2>Required starting reagents</h2><div class="card">'+stock.map(([k,v])=>row(k,v)).join('')+'</div><h2 style="margin-top:22px">How to obtain</h2><div class="card">'+alphabeticalChems(plan.acquisitions).map(acquisitionCard).join('')+'</div>'+(Object.keys(plan.catalysts).length?'<h2 style="margin-top:22px">Reusable catalysts</h2><div class="card">'+alphabeticalEntries(plan.catalysts).map(([k,v])=>row(k,v)).join('')+'</div>':'')+(Object.keys(plan.surplus).length?'<h2 style="margin-top:22px">Extra products</h2><div class="card">'+alphabeticalEntries(plan.surplus).map(([k,v])=>row(k,v)).join('')+'</div>':'')+'</div><div><h2>Preparation steps</h2>'+(steps||'<div class="empty">No synthesis required or available. Obtain the reagent directly.</div>')+'</div></div>'+(plan.warnings.length?'<div class="card conditions" style="margin-top:20px">'+plan.warnings.map(esc).join('<br>')+'</div>':'')+'<p class="muted">Whole-unit input batches use the listed container capacity and recipe ratios, including catalysts. Check equipment compatibility, heating, competing reactions and mixed-source separation in-game; surplus is not automatically reused across steps.</p>';
  }catch(e){$('plan').innerHTML='<div class="empty">'+esc(e.message)+'</div>';if($('batchRecommendations'))$('batchRecommendations').innerHTML=''}
 }
@@ -1184,7 +1249,15 @@ function render(){
 document.addEventListener('pointerdown',()=>{if(mode==='saved')clearLastOpenedHighlight()},true);
 document.addEventListener('click',e=>{if(mode==='saved')clearLastOpenedHighlight();const b=e.target.closest('button,a[data-atlas-nav]');if(!b)return;if(b.tagName==='A'){if(nativeNav(e))return;e.preventDefault()};if(b.dataset.targetAmount){amount=Number(b.dataset.targetAmount);$('desiredAmount').value=amount;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser);return}if(handlePillClick(b))return;if(b.id==='copyPillLabel')return copyLabelField($('pillLabel'),$('pillLabel-status'));if(b.id==='resetPillLabel'){restorePillLabel();return}if(b.dataset.copyLabel){copyMedicationLabel(b.dataset.copyLabel);return}if(b.dataset.resetCustomLabel){restoreMedicationLabel(b.dataset.resetCustomLabel);return}if(b.id==='openLabels'){showLabels();return}if(b.id==='resetLabels'){labelPrefs={...LABEL_DEFAULT};refreshLabelSettings(true);return}if(handleSavedClick(b))return;if(b.dataset.select){switchChem(b.dataset.select);return}if(b.dataset.chem){const from=mode==='catalog'?tab:'overview';mode='catalog';switchChem(b.dataset.chem,from);return}if(b.dataset.tab){tab=b.dataset.tab;render();updateViewLocation();return}if(b.dataset.sourceRoute){recipe=b.dataset.sourceRoute;openedPlan=null;mode='synthesis';render();updateViewLocation();return}if(b.id==='openPlanner'){mode='synthesis';render();updateViewLocation()}if(b.id==='openCatalog'){mode='catalog';openedPlan=null;render();updateViewLocation()}if(b.id==='calculate'){amount=readTargetAmount();recipe=$('route').value;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser)}});
 document.addEventListener('input',e=>{if(handlePillInput(e))return;if(e.target.id==='labelSearch'){labelQuery=e.target.value;$('labelRows').innerHTML=labelRows()}else if(e.target.dataset?.labelText)editMedicationLabel(e.target.dataset.labelText,e.target.value)});
-document.addEventListener('change',e=>{if(handlePillChange(e))return;const k=e.target.dataset?.labelOption;if(k&&Object.hasOwn(LABEL_DEFAULT,k)){const v=typeof LABEL_DEFAULT[k]==='boolean'?e.target.checked:typeof LABEL_DEFAULT[k]==='number'?Number(e.target.value):e.target.value;if(k==='dose'&&(!(v>0)||v>1000)){e.target.value=labelPrefs.dose;return}labelPrefs[k]=v;refreshLabelSettings();return}if(e.target.id==='importSaved'){importSaved(e.target.files?.[0]);return}if(e.target.id==='saveFolder'){$('newFolderControl').hidden=e.target.value!=='new';return}if(e.target.id==='batchVessel'){if(Object.hasOwn(P.machine.containers,e.target.value)){batchVessel=e.target.value;try{window.localStorage.setItem(BATCH_VESSEL_KEY,batchVessel)}catch(err){}drawPlan()}return}if(e.target.id==='dispenserToggle'){useDispenser=e.target.checked;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser);return}if(e.target.id==='route'||e.target.id==='desiredAmount'){amount=readTargetAmount();recipe=$('route').value;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser)}});
+document.addEventListener('change',e=>{
+ if(isRmc&&e.target.dataset?.rmcDose!==undefined){
+  if(e.target.value&&e.target.checkValidity()){
+   rmcReferenceDose=Number(e.target.value);
+   $('content').innerHTML=catalog(R[selected]);
+  }else e.target.value=rmcReferenceDose??labelPrefs.dose;
+  return;
+ }
+ if(handlePillChange(e))return;const k=e.target.dataset?.labelOption;if(k&&Object.hasOwn(LABEL_DEFAULT,k)){const v=typeof LABEL_DEFAULT[k]==='boolean'?e.target.checked:typeof LABEL_DEFAULT[k]==='number'?Number(e.target.value):e.target.value;if(k==='dose'&&(!(v>0)||v>1000)){e.target.value=labelPrefs.dose;return}labelPrefs[k]=v;refreshLabelSettings();return}if(e.target.id==='importSaved'){importSaved(e.target.files?.[0]);return}if(e.target.id==='saveFolder'){$('newFolderControl').hidden=e.target.value!=='new';return}if(e.target.id==='batchVessel'){if(Object.hasOwn(P.machine.containers,e.target.value)){batchVessel=e.target.value;try{window.localStorage.setItem(BATCH_VESSEL_KEY,batchVessel)}catch(err){}drawPlan()}return}if(e.target.id==='dispenserToggle'){useDispenser=e.target.checked;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser);return}if(e.target.id==='route'||e.target.id==='desiredAmount'){amount=readTargetAmount();recipe=$('route').value;drawPlan();updateViewLocation(true);$('synthesisTab').href=openedPlan?savedHref(openedPlan.folder,openedPlan.id):plannerHref(selected,amount,recipe,useDispenser)}});
 window.addEventListener('storage',e=>{
  if(e.key===SAVED_KEY){
   try{savedFolders=e.newValue?validSaved(JSON.parse(e.newValue)):[];if(mode==='saved'&&!draggedPlan&&!draggedFolder)render()}catch(err){}
