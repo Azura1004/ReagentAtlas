@@ -149,6 +149,21 @@ const ambuzolSource=p.sourceOptions('Ambuzol').findIndex(s=>s.entity==='Chemistr
 assert(ambuzolSource>=0);
 assert.equal(p.practicalPlan('Ambuzol',30,'source:'+ambuzolSource).steps.length,0);
 console.log('Passed: Ambuzol automatic synthesis, zombie blood centrifugation, ingredient amounts and optional direct acquisition.');
+const nocturine=p.practicalPlan('Nocturine',30);
+assert.deepEqual(nocturine.steps.map(s=>s.reaction.id),['Impedrezene','Nocturine']);
+assert.equal(nocturine.produced,30);
+assert.equal(nocturine.stock.Vestine,30);
+assert(!Object.hasOwn(nocturine.stock,'Nocturine'));
+assert(nocturine.acquisitions.some(a=>a.id==='Vestine'&&a.source.entity==='VestineChemistryVial'));
+assert(p.sourceOptions('Vestine').some(s=>s.entity==='VestineChemistryVial'&&s.amount>0));
+const nocturineBottle=p.sourceOptions('Nocturine').findIndex(s=>s.entity==='ChemistryBottleNocturine');
+assert(nocturineBottle>=0);
+assert.equal(p.practicalPlan('Nocturine',30,'source:'+nocturineBottle).steps.length,0);
+const withoutVial=require('./planner')({...d,sources:{...d.sources,Vestine:[]}});
+const externalNocturine=withoutVial.practicalPlan('Nocturine',30);
+assert.equal(externalNocturine.steps.at(-1).reaction.id,'Nocturine');
+assert(externalNocturine.acquisitions.some(a=>a.id==='Vestine'&&a.source.method==='External'));
+console.log('Passed: Nocturine synthesis, Vestine vial source, optional bottled supply, and fallback for unindexed ingredients.');
 let i=p.sourceOptions('Toxin').findIndex(s=>s.entity==='FoodMeatSnake');
 assert.equal(p.plan('Toxin',20,'source:'+i,false).acquisitions[0].source.entity,'FoodMeatSnake');
 for(const id of Object.keys(d.reagents)){

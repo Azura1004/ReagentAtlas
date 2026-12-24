@@ -120,8 +120,11 @@ function makePlanner(data){
    // Prefer an ordinary synthesis when it is practical, including reagents
    // like Ammonia that also have an atmos condenser route. Condensation
    // still takes priority over gas extraction via breakdown reactions.
-   let r=forced?opts.find(x=>x.id===forced):ordinary.find(x=>scoreRoute(x,next)<100)||opts[0];
-   if(!forced&&d&&(!r||scoreRoute(r,next)>=100||(r.sourceReaction&&(d.method==='Gas condenser'||scoreRoute(r,next)>12)))){obtain(id,n,d);return}
+   // An explicitly requested synthesis target should remain plannable even
+   // if one of its ingredients must be obtained externally.
+   const rootSynthesis=stack.size===0?ordinary.find(x=>scoreRoute(x,next)<1e4):null;
+   let r=forced?opts.find(x=>x.id===forced):ordinary.find(x=>scoreRoute(x,next)<100)||rootSynthesis||opts[0];
+   if(!forced&&d&&(!r||(scoreRoute(r,next)>=100&&r!==rootSynthesis)||(r.sourceReaction&&(d.method==='Gas condenser'||scoreRoute(r,next)>12)))){obtain(id,n,d);return}
    if(!r||(!forced&&scoreRoute(r,next)>=1e4)||stack.size>10){obtain(id,n,d);return}
    const unit=practical?factorUnit(r,id):null;
    const factor=practical?clean(whole(n/r.products[id]/unit)*unit):r.quantized?Math.ceil(n/r.products[id]-1e-9):n/r.products[id];

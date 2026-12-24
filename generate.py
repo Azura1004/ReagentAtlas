@@ -45,8 +45,21 @@ def listval(f,k):
 def records(path,typ):
     for p in sorted(path.rglob('*.yml')):
         s=p.read_text(encoding='utf-8-sig')
+        # Resolve simple solution-name scalar anchors used by inherited drink containers.
+        # Keep the original record offsets and leave complex YAML aliases untouched.
+        solution_anchors={}
         for m in re.finditer(r'^- type:\s*'+re.escape(typ)+r'[ \t]*(?:#[^\n]*)?\n(?P<body>.*?)(?=^- type:|\Z)',s,re.M|re.S):
-            lines=[clean(l) for l in m['body'].splitlines()]
+            lines=[]
+            for raw in m['body'].splitlines():
+                line=clean(raw)
+                anchor=re.fullmatch(r'(\s*solution:\s*)&([\w.-]+)\s+([\w.-]+)',line)
+                alias=re.fullmatch(r'(\s*solution:\s*)\*([\w.-]+)',line)
+                if anchor:
+                    solution_anchors[anchor[2]]=anchor[3]
+                    line=anchor[1]+anchor[3]
+                elif alias and alias[2] in solution_anchors:
+                    line=alias[1]+solution_anchors[alias[2]]
+                lines.append(line)
             yield p,fields([l for l in lines if l.strip()]),m.start()
 
 def effect_groups(f):
