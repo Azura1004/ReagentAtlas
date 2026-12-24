@@ -262,3 +262,15 @@ header .profiles{display:flex;margin-left:auto;align-items:center;gap:8px;flex:n
 @media(max-width:1300px){header nav{flex-shrink:1;min-width:0;overflow-x:auto;flex-wrap:nowrap;justify-content:flex-start}header nav a.navbtn{flex:none}}
 @media(max-width:760px){header .profiles{order:1;margin-right:12px}header nav{order:2}.profiles select,.profiles a{min-height:44px}}
 .rmc-dose{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0}.rmc-dose input{width:94px;min-height:38px}
+
+.accuracy,#accuracyNote button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 8px;border:0;background:transparent;color:var(--accent);font:inherit;cursor:pointer}
+.accuracy:hover,#accuracyNote button:hover{background:var(--panel2);border-radius:7px}
+#accuracyNote{position:fixed;inset:68px 34px auto auto;margin:0;box-sizing:border-box;width:min(360px,100% - 24px);max-height:calc(100dvh - 90px);padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);box-shadow:0 12px 36px #0007;font-size:14px;line-height:1.55}
+#accuracyNote h2{margin:0 32px 12px 0;font-size:19px;text-transform:none;letter-spacing:normal;color:var(--text)}
+#accuracyNote p{margin:12px 0}
+#accuracyNote p:last-child{margin-bottom:0;color:var(--muted)}
+#accuracyNote a{color:var(--accent)}
+#accuracyNote button{position:absolute;top:8px;right:8px;width:40px;font-size:23px}
+@media(max-width:1450px){header nav{flex-shrink:1;overflow-x:auto}.accuracy span{display:none}.accuracy{width:40px}}
+@media(max-width:760px){#accuracyNote{inset:100px 12px auto auto;max-height:calc(100dvh - 112px)}.accuracy{min-height:44px}}
+@media(max-width:375px){header .profiles{gap:4px;margin-right:8px}.profiles select{padding-inline:5px}header .profiles,header .profiles select{font-size:12px}}
