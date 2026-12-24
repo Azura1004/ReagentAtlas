@@ -91,13 +91,14 @@ def effect_list(lines):
         e['conditions']=effect_list(block(ef,'conditions'))
     return out
 
-def main():
-    ap=argparse.ArgumentParser()
-    ap.add_argument('repo',type=pathlib.Path,help='Path to the SS14 source checkout')
-    args=ap.parse_args(); repo=args.repo.resolve(); root=repo/'Resources'/'Prototypes'; dest=pathlib.Path(__file__).parent
-    assert (root/'Reagents').is_dir(), 'SS14 reagent folder not found'
+def chemistry(repo,root,rmc=False):
+    roots=[root]
+    locales=['reagents']
+    if rmc:
+        roots.append(root/'_RMC14')
+        locales.append('_RMC14')
     loc={}
-    for p in (repo/'Resources'/'Locale'/'en-US'/'reagents').rglob('*.ftl'):
+    for p in sorted(p for folder in locales for p in (repo/'Resources'/'Locale'/'en-US'/folder).rglob('*.ftl')):
         key=None
         for line in p.read_text(encoding='utf-8-sig').splitlines():
             m=re.match(r'^([\w-]+)\s*=\s*(.*)',line)
@@ -105,13 +106,14 @@ def main():
             elif key and line.startswith('    ') and not line.lstrip().startswith('.'): loc[key]+=' '+line.strip()
             else: key=None
     raw={}
-    for p,f,_ in records(root/'Reagents','reagent'):
+    for p,f,_ in (x for folder in roots for x in records(folder if folder!=root else folder/'Reagents','reagent')):
         id=val(f,'id'); assert id and id not in raw, id
         raw[id]=(p,f)
     def resolve(id,seen=()):
         if id in seen: raise ValueError('Inheritance cycle: '+id)
         p,f=raw[id]; merged={}
-        for parent in listval(f,'parent'):
+        parents=listval(f,'parent')
+        for parent in (reversed(parents) if rmc else parents):
             if parent in raw: merged.update(resolve(parent,seen+(id,)))
         merged.update(f)
         return merged
@@ -121,8 +123,11 @@ def main():
         f=resolve(id)
         name=val(f,'name',id); desc=val(f,'desc',''); phys=val(f,'physicalDesc','')
         reagents[id]={'id':id,'name':loc.get(name,id),'description':loc.get(desc,''),'group':val(f,'group','Other'),'color':val(f,'color','#8b9aaf'),'physical':loc.get(phys,phys.replace('reagent-physical-desc-','')),'specificHeat':val(f,'specificHeat',1.0),'worksOnTheDead':val(f,'worksOnTheDead',False),'metabolism':effect_groups(f),'plants':effect_list(block(f,'plantMetabolism')),'reactive': '\n'.join(block(f,'reactiveEffects')),'tiles':effect_list(block(f,'tileReactions')),'source':str(p.relative_to(repo)).replace('\\','/'),'parent':listval(own,'parent')}
+        if rmc:
+            for key in ('overdose','criticalOverdose','isCM'):
+                if key in f: reagents[id][key]=val(f,key)
     reactions=[]
-    for p,f,_ in records(root/'Recipes'/'Reactions','reaction'):
+    for p,f,_ in (x for folder in roots for x in records(folder if folder!=root else folder/'Recipes'/'Reactions','reaction')):
         r={'id':val(f,'id'),'reactants':{},'products':{},'source':str(p.relative_to(repo)).replace('\\','/')}
         for k,(_,lines) in fields(block(f,'reactants'),None).items():
             x=fields(lines,None); amount=val(x,'amount')
@@ -136,6 +141,14 @@ def main():
         for key in [*r['reactants'],*r['products']]:
             if key not in reagents: print('Unknown reagent in reaction',r['id'],key)
         reactions.append(r)
+    return reagents,reactions
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument('repo',type=pathlib.Path,help='Path to the SS14 source checkout')
+    args=ap.parse_args(); repo=args.repo.resolve(); root=repo/'Resources'/'Prototypes'; dest=pathlib.Path(__file__).parent
+    assert (root/'Reagents').is_dir(), 'SS14 reagent folder not found'
+    reagents,reactions=chemistry(repo,root)
     dispenser=(root/'Entities'/'Structures'/'Dispensers'/'chem.yml').read_text(encoding='utf-8-sig')
     base=[x for x in re.findall(r'- id: Jug(\w+)',dispenser) if x in reagents]
     from entity_sources import collect
@@ -158,7 +171,7 @@ def main():
         assert containers[eid]>0
         if 'FitsInDispenser' in cs: hotplate_containers.append(eid)
     lab={'dispenserAmounts':amounts('SharedReagentDispenser.cs','ReagentDispenserDispenseAmount'),'masterAmounts':amounts('SharedChemMaster.cs','ChemMasterReagentAmount'),'containers':containers,'hotplateContainers':hotplate_containers}
-    payload={'lab':lab,'damageGroups':damage_groups,'meta':{'commit':git('rev-parse','--short','HEAD'),'date':git('show','-s','--format=%cs','HEAD'),'dirty':bool(git('status','--porcelain','--','Resources/Prototypes','Resources/Locale/en-US/reagents'))},'reagents':reagents,'reactions':reactions,'itemRecipes':item_recipes,'dispenser':base,'sources':sources,'gases':gases,'locations':locations}
+    payload={'lab':lab,'damageGroups':damage_groups,'meta':{'commit':git('rev-parse','HEAD'),'date':git('show','-s','--format=%cs','HEAD'),'dirty':bool(git('status','--porcelain','--','Resources/Prototypes','Resources/Locale/en-US/reagents'))},'reagents':reagents,'reactions':reactions,'itemRecipes':item_recipes,'dispenser':base,'sources':sources,'gases':gases,'locations':locations}
     (dest/'data.js').write_text('window.CHEM_DATA = '+json.dumps(payload,ensure_ascii=False,separators=(',',':'))+';\n',encoding='utf-8')
     shutil.copyfile(repo/'LICENSE.TXT',dest/'SS14-LICENSE.txt')
     print(f"Exported {len(reagents)} reagents, {len(reactions)} reactions, {len(item_recipes)} reagent-dependent item recipes, {len(base)} dispenser reagents, {sum(map(len,sources.values()))} extraction entries.")

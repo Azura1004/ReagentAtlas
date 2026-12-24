@@ -254,3 +254,11 @@ a[data-atlas-nav]:focus-visible,nav a.navbtn:focus-visible{outline:2px solid var
  .pill-picker .pill-add select{flex:1 1 100%;max-width:100%}
  footer{padding-inline:14px;overflow-wrap:anywhere}
 }
+
+header .profiles{display:flex;margin-left:auto;align-items:center;gap:8px;flex:none;font-size:13px}
+.profiles label{margin:0;color:var(--muted)}
+.profiles select{width:auto;min-height:38px;padding:6px 9px}
+.profiles a{display:flex;align-items:center;min-height:40px;white-space:nowrap;color:var(--accent)}
+@media(max-width:1300px){header nav{flex-shrink:1;min-width:0;overflow-x:auto;flex-wrap:nowrap;justify-content:flex-start}header nav a.navbtn{flex:none}}
+@media(max-width:760px){header .profiles{order:1;margin-right:12px}header nav{order:2}.profiles select,.profiles a{min-height:44px}}
+.rmc-dose{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0}.rmc-dose input{width:94px;min-height:38px}

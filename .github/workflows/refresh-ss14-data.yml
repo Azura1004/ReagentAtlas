@@ -35,6 +35,13 @@ jobs:
           git -C "$upstream" sparse-checkout set Resources/Prototypes Resources/Maps Resources/Locale/en-US/reagents Content.Shared/Chemistry Content.Shared/Zombies Content.Server/Zombies Content.Server/Atmos/Piping/Unary/Components
           git -C "$upstream" rev-parse HEAD
 
+      - name: Fetch RMC14 prototypes and chemistry rules
+        run: |
+          set -euo pipefail
+          rmc="$RUNNER_TEMP/rmc14-source"
+          git clone --depth 1 --single-branch --branch master --filter=blob:none --sparse https://github.com/RMC-14/RMC-14.git "$rmc"
+          git -C "$rmc" sparse-checkout set Resources/Prototypes Resources/Locale/en-US Content.Shared/_RMC14/Chemistry
+
       - name: Regenerate data
         shell: bash
         run: |
@@ -42,12 +49,14 @@ jobs:
           python3 --version
           node --version
           python3 generate.py "$RUNNER_TEMP/ss14-source"
+          python3 generate_rmc.py "$RUNNER_TEMP/rmc14-source"
 
       - name: Validate chemistry data and planner
         shell: bash
         run: |
           set -euo pipefail
           node test.js
+          node test-rmc.js
 
       - name: Create review pull request if data changed
         shell: bash
@@ -58,9 +67,10 @@ jobs:
           upstream="$RUNNER_TEMP/ss14-source"
           source_sha=$(git -C "$upstream" rev-parse HEAD)
           source_date=$(git -C "$upstream" show -s --format=%cs HEAD)
-          branch="automation/ss14-data-${source_sha:0:12}"
+          rmc_sha=$(git -C "$RUNNER_TEMP/rmc14-source" rev-parse HEAD)
+          branch="automation/ss14-data-${source_sha:0:12}-${rmc_sha:0:12}"
 
-          if git diff --quiet -- data.js SS14-LICENSE.txt; then
+          if git diff --quiet -- data.js SS14-LICENSE.txt rmc-data.js RMC14-LICENSE.txt RMC14-UPSTREAM.txt; then
             echo 'No changes to chemistry data or upstream license.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -85,14 +95,14 @@ jobs:
           case "$remote_status" in
             0)
               git fetch --depth 1 origin "refs/heads/$branch"
-              if ! git diff --quiet FETCH_HEAD -- data.js SS14-LICENSE.txt; then
+              if ! git diff --quiet FETCH_HEAD -- data.js SS14-LICENSE.txt rmc-data.js RMC14-LICENSE.txt RMC14-UPSTREAM.txt; then
                 echo "Existing update branch has different files; review it manually: $branch" >&2
                 exit 1
               fi
               ;;
             2)
               git switch -c "$branch"
-              git add -- data.js SS14-LICENSE.txt
+              git add -- data.js SS14-LICENSE.txt rmc-data.js RMC14-LICENSE.txt RMC14-UPSTREAM.txt
               git commit -m "Refresh SS14 chemistry data (${source_sha:0:10})"
               git push origin "HEAD:refs/heads/$branch"
               ;;
@@ -102,6 +112,6 @@ jobs:
               ;;
           esac
 
-          body=$(printf 'Generated chemistry data from upstream SS14 master.\n\n- Source: https://github.com/space-wizards/space-station-14/tree/%s\n- Source date: %s\n- Checks: `node test.js` passed.\n\nReview the data and original license changes before merging. Close any older superseded refresh PRs. This workflow never merges or deploys automatically.' "$source_sha" "$source_date")
+          body=$(printf 'Generated chemistry data from SS14 and RMC14 master.\n\n- Source: https://github.com/space-wizards/space-station-14/tree/%s\n- Source date: %s\n- RMC14: https://github.com/RMC-14/RMC-14/tree/%s\n- Checks: `node test.js` and `node test-rmc.js` passed.\n\nReview the data and original license changes before merging. Close any older superseded refresh PRs. This workflow never merges or deploys automatically.' "$source_sha" "$source_date" "$rmc_sha")
           url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "Refresh SS14 chemistry data (${source_sha:0:10})" --body "$body")
           printf 'Data refresh ready for review: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"

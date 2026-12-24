@@ -16,3 +16,7 @@ The SS14 repository distinguishes its MIT-licensed code from artistic assets, mo
 ## Reagent Atlas
 
 Reagent Atlas is an unofficial independent community tool, not affiliated with, endorsed by, or maintained by Space Wizards Federation. Its original code is licensed separately under [LICENSE](LICENSE). The project uses no bundled external JavaScript frameworks or third-party runtime libraries. All recipes, quantities and effects are fictional game information, not real-world chemical or medical guidance.
+
+## RMC14
+
+RMC14 profile data is derived from https://github.com/RMC-14/RMC-14 and its contributors. The Source link and rmc-data.js identify the imported revision. See [RMC14 license](RMC14-LICENSE.txt) and [upstream license](RMC14-UPSTREAM.txt).

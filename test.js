@@ -970,7 +970,7 @@ console.log('Passed: new default saved plan titles and unchanged custom titles.'
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 // Verify the catalog permits every reagent to be opened in the planner.
-const heroCtx={D:d,P:p,mode:'catalog',amount:90,recipe:'',useDispenser:true,tab:'overview',esc:String,color:()=>'#000000',plannerHref:()=>'#planner',catalogHref:()=>'#reagent',R:d.reagents};
+const heroCtx={isRmc:false,D:d,P:p,mode:'catalog',amount:90,recipe:'',useDispenser:true,tab:'overview',esc:String,color:()=>'#000000',plannerHref:()=>'#planner',catalogHref:()=>'#reagent',R:d.reagents};
 vm.createContext(heroCtx);
 const heroApp=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
 vm.runInContext(heroApp.slice(heroApp.indexOf('function hero(r){'),heroApp.indexOf('function locationsFor(s){')),heroCtx);
