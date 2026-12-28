@@ -160,8 +160,25 @@ function makePlanner(data){
   const l=batchLimits(step,capacity);if(!l.max)return null;
   const group=(count,factor)=>({count,inputs:step.inputs.map(x=>({id:x.id,amount:x.catalyst?x.amount:Math.round(step.reaction.reactants[x.id].amount*factor),catalyst:x.catalyst})),products:step.products.map(x=>({id:x.id,amount:clean(step.reaction.products[x.id]*factor)}))});
   if(step.factor<=l.max+epsilon)return [group(1,step.factor)];
-  const count=Math.floor(step.factor/l.comfortable+epsilon),rest=clean(step.factor-count*l.comfortable);
-  return [...(count?[group(count,l.comfortable)]:[]),...(rest>epsilon?[group(1,rest)]:[])];
+  // Count indivisible recipe units so each batch keeps whole transfers.
+  const units=Math.round(step.factor/l.unit),limit=Math.round(l.max/l.unit);
+  const batches=Math.ceil(units/limit);
+  const make=(count,n)=>group(count,clean(n*l.unit));
+  if(units%batches===0)return [make(batches,units/batches)];
+
+  // Keep all but one batch identical. Prefer single-button transfers,
+  // then the closest sizes. The search is bounded by vessel capacity.
+  const repeated=batches-1;
+  const buttons=new Set(machine.dispenserAmounts.filter(n=>machine.masterAmounts.includes(n)));
+  const inputs=step.inputs.filter(x=>!x.catalyst);
+  const hits=n=>inputs.filter(x=>buttons.has(Math.round(step.reaction.reactants[x.id].amount*l.unit*n))).length;
+  let best=null;
+  for(let n=Math.ceil((units-limit)/repeated);n<=limit&&n*repeated<units;n++){
+   const last=units-n*repeated;
+   const score=repeated*hits(n)+hits(last),gap=Math.abs(n-last);
+   if(!best||score>best.score||score===best.score&&gap<=best.gap)best={n,last,score,gap};
+  }
+  return [make(repeated,best.n),make(1,best.last)];
  }
  // Heat 1u, then fill that same beaker from the ChemMaster buffer: the
  // game's temperature-less TryAddReagent path preserves solution temperature.
@@ -209,7 +226,7 @@ function makePlanner(data){
    if(!step){add(cap,label);add(cap*2,'2 '+label.toLowerCase()+'s');continue}
    const l=batchLimits(step,cap),yieldPer=step.reaction.products[step.target],easy=clean(l.comfortable*yieldPer),max=clean(l.max*yieldPer);
    if(easy){add(easy,label+' batch');add(easy*2,'2 '+label.toLowerCase()+' batches');add(easy*3,'3 '+label.toLowerCase()+' batches');if(id==='LargeBeaker')add(easy*5,'5 beaker batches')}
-   if(max!==easy)add(max,label+' max mix');
+   if(max!==easy){add(max,label+' max mix');add(max*2,'2 full '+label.toLowerCase()+' batches')}
   }
   // Find a nearby quantity that needs no fractional transfers anywhere in the
   // theoretical dependency tree. Bound the search; practicalPlan still works
