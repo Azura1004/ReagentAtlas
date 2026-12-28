@@ -1180,6 +1180,13 @@ function recommendedTargets(plan){
 }
 function heatingDetails(step){
  if(isRmc)return step.reaction.minTemp?'<p class="conditions">Heat to the listed temperature. The 1u shortcut and heater compatibility are unverified for RMC14.</p>':'';
+ const {reactants,products}=step.reaction;
+ const cooldown=products.Oil||reactants.Oil
+  ?'<div class="conditions">Cool the beaker with water first, then empty it. '+(products.Oil?'Keep the mix below 310 K to avoid Benzene and Ash.':products.Ash?'Add Oil before heating it deliberately for Ash.':'Keep Oil below 520 K to avoid Ash.')+'</div>'
+  :'';
+ return cooldown+shortcutDetails(step);
+}
+function shortcutDetails(step){
  const advice=P.heatingAdvice(step,P.machine.containers[batchVessel]);
  if(!advice)return '';
  const heading='<strong>1u heating trick</strong>';
